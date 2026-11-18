@@ -1,5 +1,9 @@
 # Agent Matrix
 
+> **现在能干什么**｜Agent 注册 + 在线心跳 + 文本任务派发。Agent 侧纯出站接入，**目标机器不用常驻 daemon**。
+> **30 秒跑起来**｜`git clone https://github.com/HankGuo/agent-matrix.git && cd agent-matrix && go build -o agent-matrix . && ./agent-matrix` → 打开 `http://localhost:26817`（首次进入强制初始化管理员账号，PBKDF2 加盐存储）。
+> **谁在用**｜已有 **2 位关注者 + 1 条真实 issue**（就在本仓库里）。想接自己的 Agent？直接开 issue。
+
 [![Go](https://img.shields.io/badge/Go-1.26%2B-blue?logo=go)](https://go.dev/dl/) [![License](https://img.shields.io/badge/License-MIT-blue)](LICENSE) [![Release](https://img.shields.io/github/v/release/HankGuo/agent-matrix)](https://github.com/HankGuo/agent-matrix/releases) [![Stars](https://img.shields.io/github/stars/HankGuo/agent-matrix?style=social)](https://github.com/HankGuo/agent-matrix)
 
 [English](README.en.md)
