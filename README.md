@@ -6,6 +6,27 @@
 
 [![Go](https://img.shields.io/badge/Go-1.26%2B-blue?logo=go)](https://go.dev/dl/) [![License](https://img.shields.io/badge/License-MIT-blue)](LICENSE) [![Release](https://img.shields.io/github/v/release/HankGuo/agent-matrix)](https://github.com/HankGuo/agent-matrix/releases) [![Stars](https://img.shields.io/github/stars/HankGuo/agent-matrix?style=social)](https://github.com/HankGuo/agent-matrix)
 
+
+### English Summary
+
+**Agent Matrix** is a **lightweight agent registry and liveness-monitoring center**. Target machines do
+**not** run a resident daemon — each agent performs a purely outbound one-shot registration and then reports
+heartbeats, so bringing an agent under management costs nothing on the host.
+
+- **One-command onboarding** — the WebUI generates the exact `setup.sh` command an agent needs to self-register
+- **Heartbeat + health checks** — live online state, stale detection, and a single-binary Go server
+- **Text task dispatch** — push a text task to a registered agent and read its result
+- **Zero-install on targets** — outbound-only access, no inbound ports, no service to maintain
+- **Stack** — Go 1.26+ · SQLite · Vanilla WebUI · Docker · GitHub Actions CI
+
+> Keywords: `agent registry` · `agent heartbeat monitoring` · `agent liveness check` · `agent onboarding`
+> `service registry for AI agents` · `self-hosted agent control plane` · `single binary Go server` · `task dispatch to agents`
+
+<p align="center">
+  <img src="./assets/wechat_qr.jpg" alt="公众号「算力白肉」二维码" width="150"/>
+  <br/>
+  <sub>📮 <b>公众号「算力白肉」</b> —— 记录这些工程背后的真实产研决策与踩坑实录 · 微信扫一扫关注</sub>
+</p>
 [English](README.en.md)
 
 <br>

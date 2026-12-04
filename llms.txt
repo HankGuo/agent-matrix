@@ -1,0 +1,28 @@
+# agent-matrix
+
+> Lightweight agent registry and liveness-monitoring center. Target machines do not run a resident daemon — each agent performs a purely outbound one-shot registration and then reports heartbeats, so bringing an agent under management costs nothing on the host.
+
+## Canonical Quick Facts
+
+- **Project**: `agent-matrix` (MIT License, maintained by HankGuo / 算力白肉)
+- **Category**: Agent Registry, Agent Heartbeat Monitoring, Agent Liveness Check, Service Registry for AI Agents, Self-Hosted Agent Control Plane
+- **Core Guarantee**: Agents connect outbound-only — no inbound ports, no daemon to install or maintain on the target host
+- **Onboarding**: WebUI generates the exact `setup.sh` command; the agent self-registers in one run
+- **Capabilities**: Agent registration, heartbeat / online-state monitoring, stale detection, text task dispatch and result readback
+- **Stack**: Go 1.26+ · SQLite · Vanilla WebUI · Docker · GitHub Actions CI
+- **Security**: Mandatory admin bootstrap on first run, PBKDF2 salted password storage, per-agent auth tokens
+- **Binary**: Single self-contained Go binary; `go build -o agent-matrix .` and run
+
+## Documentation & Entry Points
+
+- [README.md](./README.md): Full Chinese documentation: capabilities, topology, onboarding flow, API reference
+- [README.en.md](./README.en.md): Full English documentation (same scope)
+- [DESIGN.md](./DESIGN.md): Design rationale and architecture decisions
+- [api.go](./api.go): HTTP API surface, attachment handling and authentication
+- [Dockerfile](./Dockerfile): Container build for self-hosted deployment
+
+## Related
+
+- [算力白肉 · 个人主页](https://aichi.food/) — HANK（五花肉）的作品库与手记
+- [GitHub Profile](https://github.com/HankGuo) — 全部开源项目与代表作
+- 公众号「算力白肉」— 记录这些工程背后的真实产研决策与踩坑实录（见 README 顶部二维码）
