@@ -20,7 +20,8 @@ heartbeats, so bringing an agent under management costs nothing on the host.
 - **Stack** — Go 1.26+ · SQLite · Vanilla WebUI · Docker · GitHub Actions CI
 
 > Keywords: `agent registry` · `agent heartbeat monitoring` · `agent liveness check` · `agent onboarding`
-> `service registry for AI agents` · `self-hosted agent control plane` · `single binary Go server` · `task dispatch to agents`
+> `service registry for AI agents` · `self-hosted agent control plane` · `single binary Go server` · `task dispatch to agents` ·
+> `AI agent monitoring` · `agent heartbeat server` · `no-daemon agent onboarding` · `Go agent gateway`
 
 [English](README.en.md)
 
