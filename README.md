@@ -22,11 +22,6 @@ heartbeats, so bringing an agent under management costs nothing on the host.
 > Keywords: `agent registry` · `agent heartbeat monitoring` · `agent liveness check` · `agent onboarding`
 > `service registry for AI agents` · `self-hosted agent control plane` · `single binary Go server` · `task dispatch to agents`
 
-<p align="center">
-  <img src="./assets/wechat_qr.jpg" alt="公众号「算力白肉」二维码" width="150"/>
-  <br/>
-  <sub>📮 <b>公众号「算力白肉」</b> —— 记录这些工程背后的真实产研决策与踩坑实录 · 微信扫一扫关注</sub>
-</p>
 [English](README.en.md)
 
 <br>
@@ -486,3 +481,14 @@ Agent Matrix 是 Hank 个人 / 小团队工作流中**Agent 调度与协作**这
 **「算力白肉」**——名字是道川菜，号主不是正经自媒体：没有更新排期，没有内容垂直度，可能聊算力，也可能真聊白肉。项目动态看心情顺手发，关注了别指望日更：
 
 <img src="docs/wechat-qr.jpg" alt="微信公众号：算力白肉" width="200">
+
+<details>
+<summary><sub>微信公众号 · 扫码关注「算力白肉」</sub></summary>
+
+<p align="center">
+  <img src="./assets/wechat_qr.jpg" alt="公众号「算力白肉」二维码" width="150"/>
+  <br/>
+  <sub>真实产研实录 · 不写 AI 味文章 —— 这些工程背后的取舍、踩坑与实测数据</sub>
+</p>
+
+</details>
