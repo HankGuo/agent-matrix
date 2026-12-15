@@ -16,7 +16,7 @@ const (
 	maxAssignees  = 20
 	pullLimit     = 20 // 单次拉取最多返回的指派数
 	taskListLimit = 200
-	staleAfter    = 10 * time.Minute // delivered 超过该时长无结果视为疑似卡住
+	staleAfter    = 10 * time.Minute // 超过该时长尚无回写，不等于执行失败
 )
 
 // aggregateStatus 由指派集合实时聚合任务整体状态，不落库。
@@ -46,20 +46,39 @@ func aggregateStatus(t *Task, as []Assignment) string {
 			return "failed"
 		}
 		return "partial"
-	case delivered > 0:
-		return "running"
 	case total > 0 && canceled == total:
 		return "canceled" // 全部指派随 Agent 删除等原因被取消
+	case total > 0 && done+failed+canceled == total:
+		return "partial" // 部分 Agent 被删除，其他均已回写，不应永远停在 pending
+	case delivered > 0:
+		return "running" // 保留旧协议的聚合值；不代表执行器已启动
 	default:
 		return "pending"
 	}
 }
 
-// assignmentView 是管理端看到的指派视图，附带 Agent 在线与卡住标记。
+// deliveryEvidence describes only what the server can prove. The pull
+// transaction commits before the response is sent; it is not a client ACK.
+// No execution event is available, and a heartbeat is not task progress.
+func deliveryEvidence(a Assignment) string {
+	switch {
+	case a.ResultAt != nil:
+		return "result_reported"
+	case a.DeliveredAt != nil:
+		return "delivery_unconfirmed"
+	case a.Status == AsPending:
+		return "awaiting_pull"
+	default:
+		return "unknown"
+	}
+}
+
+// assignmentView 是管理端看到的指派视图，附带可核验的进展与在线标记。
 type assignmentView struct {
 	Assignment
-	Online bool `json:"online"`
-	Stale  bool `json:"stale"` // delivered 超过 staleAfter 无结果
+	DeliveryEvidence string `json:"delivery_evidence"`
+	Online           bool   `json:"online"`
+	Stale            bool   `json:"stale"` // delivered 超过 staleAfter 无结果
 }
 
 func (s *server) assignmentViews(as []Assignment, withResult bool) []assignmentView {
@@ -71,9 +90,10 @@ func (s *server) assignmentViews(as []Assignment, withResult bool) []assignmentV
 			a.AgentName = "（已删除）"
 		}
 		v := assignmentView{
-			Assignment: a,
-			Online:     a.AgentLastSeen > 0 && now-a.AgentLastSeen <= timeout,
-			Stale:      a.Status == AsDelivered && a.DeliveredAt != nil && now-*a.DeliveredAt > int64(staleAfter.Seconds()),
+			Assignment:       a,
+			DeliveryEvidence: deliveryEvidence(a),
+			Online:           a.AgentLastSeen > 0 && now-a.AgentLastSeen <= timeout,
+			Stale:            a.Status == AsDelivered && a.DeliveredAt != nil && now-*a.DeliveredAt > int64(staleAfter.Seconds()),
 		}
 		if !withResult {
 			v.Result = "" // 列表不携带结果全文
@@ -149,7 +169,7 @@ func (s *server) handlePullTasks(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(tasks) > 0 {
 		log.Printf("Agent %s 拉取了 %d 个任务", a.ID, len(tasks))
-		s.publish("tasks") // 指派 pending → delivered，看板执行中状态要实时变
+		s.publish("tasks") // 指派 pending → delivered，看板待回写状态要实时变
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"tasks": out, "server_time": time.Now().Unix()})
 }

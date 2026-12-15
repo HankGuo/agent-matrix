@@ -2,7 +2,7 @@
 
 > **现在能干什么**｜Agent 注册 + 在线心跳 + 文本任务派发。Agent 侧纯出站接入，**目标机器不用常驻 daemon**。
 > **30 秒跑起来**｜`git clone https://github.com/HankGuo/agent-matrix.git && cd agent-matrix && go build -o agent-matrix . && ./agent-matrix` → 打开 `http://localhost:26817`（首次进入强制初始化管理员账号，PBKDF2 加盐存储）。
-> **谁在用**｜已有 **2 位关注者 + 1 条真实 issue**（就在本仓库里）。想接自己的 Agent？直接开 issue。
+> **本地验收**｜使用临时数据库验证派单、投递状态与结果回写：`go test -run TestDeliveryEvidenceHTTP ./...`。
 
 [![Go](https://img.shields.io/badge/Go-1.26%2B-blue?logo=go)](https://go.dev/dl/) [![License](https://img.shields.io/badge/License-MIT-blue)](LICENSE) [![Release](https://img.shields.io/github/v/release/HankGuo/agent-matrix)](https://github.com/HankGuo/agent-matrix/releases) [![Stars](https://img.shields.io/github/stars/HankGuo/agent-matrix?style=social)](https://github.com/HankGuo/agent-matrix)
 
@@ -68,7 +68,7 @@ heartbeats, so bringing an agent under management costs nothing on the host.
 | 👤 | **能力画像** | 注册时 Agent 自报人设/模型/技能，执行器版本自动探测，卡片一眼看出谁擅长什么 |
 | 📋 | **任务派发（文本 + 附件 + 多轮）** | @ 一个或多个 Agent，拉取即锁定不重复投递，结果写回一次性；详情页可继续追加轮次 |
 | 🔐 | **安全模型** | 一次性注册令牌 + 独立心跳令牌；密码 PBKDF2-SHA256 加盐；数据库只存哈希 |
-| 🖥️ | **纯 WebUI 管理** | 管理端只需要浏览器，任务看板（进行中/已完成/失败·取消），15 秒自动刷新 |
+| 🖥️ | **纯 WebUI 管理** | 管理端只需要浏览器，任务看板（进行中/已完成/失败·取消），SSE 实时更新，120 秒兜底刷新 |
 | 🛠️ | **零依赖部署** | 单静态二进制 + 嵌入式 SQLite，systemd 拉起即可，内建限流与安全响应头 |
 
 ---
@@ -281,10 +281,11 @@ stateDiagram-v2
 
 规则：
 
-- **拉取即投递**：`GET /api/agent/tasks` 在事务内把 pending 置为 delivered，同一任务不会被拉两次
+- **在服务端登记拉取不等于 Agent 已接收**：`GET /api/agent/tasks` 先把 pending 置为 delivered，再发送响应。网络中断时，服务端无法确认客户端是否收到，更不能据此断言已经开跑。在线心跳不证明任务进展。
+- 管理端列表和详情新增只读字段 `assignments[].delivery_evidence`：`awaiting_pull`（待拉取）、`delivery_unconfirmed`（已登记拉取，未确认收到）、`result_reported`（结果已回写）、`unknown`（没有足够记录）。与旧的 `status` 并存，无须迁移数据库或升级 Agent。没有新增执行器回执协议。
 - **回写一次性**：仅 delivered 状态的指派可以写回结果，且只能成功写一次；重复写回返回 409
-- **不做自动超时重派**：自治 Agent 的执行时长不可预估，自动重派会导致重复执行。delivered 超过 10 分钟无结果会在详情页标记「疑似卡住」，由管理员手动「重新投递」
-- 任务整体状态由指派实时聚合：待执行 / 执行中 / 已完成 / 部分失败 / 失败 / 已取消
+- **不做自动超时重派**：自治 Agent 的执行时长不可预估，自动重派会导致重复执行。delivered 超过 10 分钟无结果只标记「超时未回写」，不是失败。确认原任务不会继续产生副作用后，管理员才能安全地选择手动重投。
+- 保留任务聚合值 `running`，界面显示「待回写」。部分指派被取消、其余均已回写时显示「部分未完成」而非「待执行」。
 - 删除 Agent 时，其未结束的指派自动置为 canceled，历史保留
 
 ### 任务时序

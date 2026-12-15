@@ -1,6 +1,6 @@
 # Agent Matrix
 
-[![Go](https://img.shields.io/badge/Go-1.26%2B-blue?logo=go)](https://go.dev/dl/) [![License](https://img.shields.io/badge/License-Apache%202.0-green)](LICENSE) [![Release](https://img.shields.io/github/v/release/HankGuo/agent-matrix)](https://github.com/HankGuo/agent-matrix/releases) [![Stars](https://img.shields.io/github/stars/HankGuo/agent-matrix?style=social)](https://github.com/HankGuo/agent-matrix)
+[![Go](https://img.shields.io/badge/Go-1.26%2B-blue?logo=go)](https://go.dev/dl/) [![License](https://img.shields.io/badge/License-MIT-blue)](LICENSE) [![Release](https://img.shields.io/github/v/release/HankGuo/agent-matrix)](https://github.com/HankGuo/agent-matrix/releases) [![Stars](https://img.shields.io/github/stars/HankGuo/agent-matrix?style=social)](https://github.com/HankGuo/agent-matrix)
 
 [中文文档](README.md)
 
@@ -47,7 +47,7 @@
 | 👤 | **Capability Profile** | At registration the agent self-reports persona / model / skills; executor version is auto-detected, so the card tells you at a glance who's good at what |
 | 📋 | **Task Dispatch (text + attachments + follow-ups)** | @ one or more agents; pull-to-lock means no duplicate delivery, write-back is single-shot; append rounds from the detail page with continuous context |
 | 🔐 | **Security Model** | One-time enrollment tokens + separate heartbeat tokens; passwords stored salted with PBKDF2-SHA256; only hashes in the database |
-| 🖥️ | **Pure WebUI Admin** | The admin machine needs nothing but a browser; task kanban (running / done / failed·canceled), auto-refresh every 15 seconds |
+| 🖥️ | **Pure WebUI Admin** | The admin machine needs nothing but a browser; task board with server-sent events and a 120-second fallback refresh |
 | 🛠️ | **Zero-Dependency Deployment** | One static binary + embedded SQLite, systemd up in seconds; built-in rate limiting and security headers |
 
 ---
@@ -260,9 +260,11 @@ stateDiagram-v2
 
 Rules:
 
-- **Pull means delivered**: `GET /api/agent/tasks` flips pending → delivered inside a transaction, so a task is never pulled twice
+- **A pull is not an acknowledgement.** The server sets `delivered` before writing the HTTP response. Neither this nor a heartbeat proves the client received the task or started executing it. The legacy aggregate `running` means “waiting for a result” in the UI.
+- Admin lists and details include the read-only `assignments[].delivery_evidence`: `awaiting_pull`, `delivery_unconfirmed`, `result_reported`, or `unknown`. No client or database migration is needed. Mixed cancellations and completed reports aggregate to `partial`, not an indefinitely pending task.
+- Run `go test -run TestDeliveryEvidenceHTTP ./...` to check the lifecycle locally.
 - **Write-back is single-shot**: only a delivered assignment accepts a result, exactly once; repeats get 409
-- **No automatic timeout requeue**: autonomous agents have unpredictable runtimes; auto-requeue would cause duplicate execution. A delivered assignment with no result after 10 minutes is flagged "possibly stuck" in the UI for a human to requeue manually
+- **No automatic timeout requeue**: autonomous agents have unpredictable runtimes; auto-requeue would cause duplicate execution. A delivered assignment with no result after 10 minutes is flagged overdue, not failed. Verify the original attempt before requeuing; a second execution may have side effects or cost money.
 - Overall task status is aggregated live from its assignments: pending / running / done / partial / failed / canceled
 - Deleting an agent marks its unfinished assignments canceled; history is kept
 
@@ -431,7 +433,7 @@ Versus IM-group management (WeCom / Lark / Telegram gateways): IM is the **conve
 
 ## 📄 License
 
-[Apache License 2.0](LICENSE): free to use, modify, and redistribute, including commercially — provided you keep the copyright and [NOTICE](NOTICE) attribution, state your changes, and honor the patent terms. To use it commercially **without attribution**, contact the author for a commercial license (GitHub: [@HankGuo](https://github.com/HankGuo)).
+[MIT License](LICENSE). See the license file for the copyright and permission notice.
 
 ---
 

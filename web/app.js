@@ -40,15 +40,15 @@ function fmtSize(n) {
 
 const taskStatusMeta = {
   pending: ["待执行", "gray"],
-  running: ["执行中", "amber"],
+  running: ["待回写", "amber"],
   done: ["已完成", "green"],
-  partial: ["部分失败", "amber"],
+  partial: ["部分未完成", "amber"],
   failed: ["失败", "red"],
   canceled: ["已取消", "gray"],
 };
 const asgStatusMeta = {
   pending: ["待拉取", "gray"],
-  delivered: ["执行中", "amber"],
+  delivered: ["投递未确认", "amber"],
   done: ["完成", "green"],
   failed: ["失败", "red"],
   canceled: ["已取消", "gray"],
@@ -765,12 +765,13 @@ const app = createApp({
 
     asgTimes(a) {
       const parts = [];
-      if (a.delivered_at) parts.push("投递于 " + fmtTime(a.delivered_at));
+      if (a.delivered_at) parts.push("服务端登记拉取于 " + fmtTime(a.delivered_at));
       if (a.result_at) parts.push("回写于 " + fmtTime(a.result_at));
-      return parts.length ? parts.join("，") : "等待 Agent 拉取";
+      return parts.length ? parts.join("，") : (a.status === "canceled" ? "已取消" : "等待 Agent 拉取");
     },
 
     async requeue(a) {
+      if (!confirm("原任务可能仍在执行。重新投递可能导致重复执行或重复计费，已核实可以重投吗？")) return;
       const res = await api("/api/assignments/" + encodeURIComponent(a.id) + "/requeue", {
         method: "POST",
         body: "{}",
@@ -886,8 +887,8 @@ app.component("task-card", {
       <h3 class="trow-title" :title="t.title">{{ t.title }}</h3>
       <div class="trow-meta">
         <span class="tchip" v-for="a in latestPerAgent(t)" :key="a.id"
-              :title="a.agent_name + ' · ' + asgPill(a.status)[0] + (a.stale ? ' · 疑似卡住' : '')">
-          <span class="tchip-name">@{{ a.agent_name }}</span><span class="tchip-stale" v-if="a.stale">卡住</span>
+              :title="a.agent_name + ' · ' + asgPill(a.status)[0] + (a.stale ? ' · 超时未回写' : '')">
+          <span class="tchip-name">@{{ a.agent_name }}</span><span class="tchip-stale" v-if="a.stale">超时未回写</span>
         </span>
         <span class="trow-seq mono" v-if="maxSeq(t) > 1">第 {{ maxSeq(t) }} 轮</span>
         <span class="trow-rel mono">{{ relTime(taskActivity(t), now) }}</span>

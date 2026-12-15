@@ -545,3 +545,64 @@ func TestTaskDetailBeyondListCap(t *testing.T) {
 		t.Fatalf("详情应返回完整指派: %v", as)
 	}
 }
+
+// TestDeliveryEvidenceHTTP exercises the operator-facing contract through the
+// real HTTP router and SQLite. A fake client handles inert fixtures only.
+func TestDeliveryEvidenceHTTP(t *testing.T) {
+	s, srv := newTestServer(t)
+	agent, token := newAgent(t, s, "fixture")
+	sess := adminSession(s)
+	code, body := doJSON(t, "POST", srv.URL+"/api/tasks", map[string]any{
+		"title": "Status fixture", "content": "Hello", "agent_ids": []string{agent.ID},
+	}, sess, "")
+	if code != http.StatusCreated {
+		t.Fatalf("create status = %d", code)
+	}
+	id := mustJSON(t, body)["task"].(map[string]any)["id"].(string)
+	check := func(aggregate, assignment, evidence string) {
+		t.Helper()
+		for _, route := range []string{"/api/tasks", "/api/tasks/" + id} {
+			code, body := doJSON(t, "GET", srv.URL+route, nil, sess, "")
+			if code != http.StatusOK {
+				t.Fatalf("%s: status = %d", route, code)
+			}
+			view := mustJSON(t, body)
+			if route == "/api/tasks" {
+				view = view["tasks"].([]any)[0].(map[string]any)
+			}
+			a := view["assignments"].([]any)[0].(map[string]any)
+			if view["status"] != aggregate || a["status"] != assignment || a["delivery_evidence"] != evidence {
+				t.Fatalf("%s: got %v / %v / %v; want %s / %s / %s", route,
+					view["status"], a["status"], a["delivery_evidence"], aggregate, assignment, evidence)
+			}
+		}
+	}
+	check("pending", AsPending, "awaiting_pull")
+	items := pullTasks(t, srv, token)
+	assignmentID := items[0].(map[string]any)["assignment_id"].(string)
+	check("running", AsDelivered, "delivery_unconfirmed")
+	code, _ = doJSON(t, "POST", srv.URL+"/api/assignments/"+assignmentID+"/requeue", nil, sess, "")
+	if code != http.StatusOK {
+		t.Fatalf("requeue status = %d", code)
+	}
+	check("pending", AsPending, "awaiting_pull")
+	pullTasks(t, srv, token)
+	code, _ = doJSON(t, "POST", srv.URL+"/api/agent/tasks/"+assignmentID+"/result",
+		map[string]string{"status": AsDone, "result": "fixture"}, "", token)
+	if code != http.StatusOK {
+		t.Fatalf("report status = %d", code)
+	}
+	check("done", AsDone, "result_reported")
+}
+
+func TestAggregateWithCanceledAssignments(t *testing.T) {
+	for _, tc := range []struct{ other, want string }{
+		{AsDone, "partial"}, {AsFailed, "partial"}, {AsCanceled, "canceled"},
+		{AsDelivered, "running"}, {AsPending, "pending"},
+	} {
+		assignments := []Assignment{{Status: AsCanceled}, {Status: tc.other}}
+		if got := aggregateStatus(&Task{}, assignments); got != tc.want {
+			t.Errorf("canceled + %s: got %s, want %s", tc.other, got, tc.want)
+		}
+	}
+}
