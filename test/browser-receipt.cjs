@@ -35,6 +35,11 @@ async function main() {
     const page = await browser.newPage({ viewport: { width: 1450, height: 1050 }, acceptDownloads: true });
     page.setDefaultTimeout(9000);
     await page.route('**/*', (route) => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
+    const pageErrors = [], leaks = [];
+    page.on('pageerror', err => pageErrors.push(err.message));
+    page.on('request', r => {
+      if ((r.url() + (r.postData() || '')).includes('OTLP-PRIVATE')) leaks.push('trace in request');
+    });
     await page.goto(base);
     await page.locator('input[autocomplete="username"]').fill('fixture');
     const pwd = crypto.randomBytes(12).toString('hex');
@@ -84,6 +89,86 @@ async function main() {
     assert.equal(done.status, 'done');
     assert.equal(done.assignments[0].delivery_evidence, 'result_reported');
     assert.ok(done.assignments[0].result_reported_at >= done.assignments[0].pull_recorded_at);
+    await page.goto(base + '/#/compare');
+    const lab = page.locator('.runlab');
+    await lab.getByRole('button', { name: '试用示例' }).click();
+    await lab.getByText(/需复核.*错误增多/).waitFor();
+    await lab.getByText(/最早报告错误/).waitFor();
+    assert.equal(await lab.locator('.rl-line').count(), 9);
+    if (process.env.RUN_DIFF_SCREENSHOT) {
+      await page.locator('.toast.show').waitFor({ state: 'detached' });
+      await page.waitForFunction(() => getComputedStyle(document.querySelector('.toast')).opacity === '0');
+      await page.screenshot({ path: process.env.RUN_DIFF_SCREENSHOT, fullPage: true });
+    }
+    await lab.locator('summary').click();
+    assert.match(await lab.locator('.rl-op').first().innerText(), /execute_tool/);
+    assert.match(await lab.locator('.rl-op').first().innerText(), /错误 0 → 1/);
+    await page.setViewportSize({ width: 375, height: 812 });
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= 375));
+    await lab.getByLabel('只看错误').check();
+    assert.equal(await lab.locator('.rl-line').count(), 1);
+    await lab.getByRole('button', { name: 'A 基线' }).click();
+    assert.equal(await lab.locator('.rl-line').count(), 7);
+
+    async function local(label, text) {
+      await lab.getByLabel(label + '文件').setInputFiles({
+        name: 'OTLP-PRIVATE.json', mimeType: 'application/json', buffer: Buffer.from(text),
+      });
+    }
+    async function downloadComparison() {
+      const [download] = await Promise.all([
+        page.waitForEvent('download'), lab.getByRole('button', { name: '导出对比 JSON' }).click(),
+      ]);
+      const text = fs.readFileSync(await download.path(), 'utf8');
+      assert.doesNotMatch(text, /PRIVATE|tsk_|asg_|amh_|traceId|assignment_id|agent_id/);
+      return JSON.parse(text);
+    }
+
+    // Downloaded receipt and live receipt represent two different moments of the same task.
+    await local('基线', JSON.stringify(pending));
+    await lab.getByText('投递未确认', { exact: true }).waitFor();
+    assert.equal(await lab.getByText(/合成示例/).count(), 0);
+    await lab.getByLabel('候选任务').selectOption(done.task_id);
+    await lab.getByLabel(/确认两次运行/).check();
+    const snapshots = await downloadComparison();
+    assert.ok(snapshots.reasons.includes('incomplete'));
+    assert.equal(snapshots.candidate.rows[0].state, 'ok');
+    assert.equal(snapshots.synthetic, false);
+
+    // Local files must not produce any outgoing data. Only a same-origin worker GET is expected.
+    const remote = [];
+    const observe = r => {
+      if (r.method() !== 'GET' || r.url() !== base + '/run-engine.js') remote.push(r.method() + ':' + new URL(r.url()).pathname);
+    };
+    page.on('request', observe);
+    // Real workers, multitrace selection and a content-bearing raw file.
+    const span = (trace, ms) => ({ resourceSpans: [{ scopeSpans: [{ spans: [{
+      name: 'OTLP-PRIVATE', traceId: trace.repeat(32), spanId: '1'.repeat(16),
+      startTimeUnixNano: '1000000', endTimeUnixNano: String((ms + 1) * 1000000),
+      attributes: [{ key: 'gen_ai.input.messages', value: { stringValue: 'OTLP-PRIVATE' } }],
+    }] }] }] });
+    await local('基线', JSON.stringify(span('a', 50)));
+    await lab.getByText(/数据类型不同/).waitFor();
+    await local('候选', [span('a', 50), span('b', 65)].map(x => JSON.stringify(x)).join('\n'));
+    await lab.getByLabel('候选记录').selectOption({ index: 1 });
+    await lab.getByLabel(/确认两次运行/).check();
+    await lab.getByText(/需复核.*耗时增加/).waitFor();
+    await lab.getByLabel('增幅上限').selectOption({ label: '30%' });
+    await lab.getByText('已观测指标未超限').waitFor();
+    const diff = await downloadComparison();
+    assert.equal(diff.candidate.wallMs, 65);
+    assert.equal(diff.thresholdPercent, 30);
+    assert.ok(!(await lab.innerText()).includes('OTLP-PRIVATE'));
+    await local('候选', 'malformed');
+    await lab.getByRole('alert').waitFor();
+    assert.ok(await lab.getByRole('button', { name: '导出对比 JSON' }).isDisabled());
+    await lab.getByRole('button', { name: '清空' }).click();
+    assert.equal(await lab.locator('.rl-line').count(), 0);
+    assert.deepEqual(pageErrors, []);
+    page.off('request', observe);
+    assert.deepEqual(remote, []);
+    assert.deepEqual(leaks, []);
+    console.log('PASS: Run Diff desktop/mobile -> sample, live receipt, local OTLP, thresholds, sanitized download');
     console.log('PASS: real Chromium -> admin task -> inert pull/report -> two payload-free receipt downloads');
   } finally {
     await browser?.close();

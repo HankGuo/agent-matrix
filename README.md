@@ -1,31 +1,22 @@
 # Agent Matrix
 
-> **现在能干什么**｜Agent 注册 + 在线心跳 + 文本任务派发。Agent 侧纯出站接入，**目标机器不用常驻 daemon**。
-> **30 秒跑起来**｜`git clone https://github.com/HankGuo/agent-matrix.git && cd agent-matrix && go build -o agent-matrix . && ./agent-matrix` → 打开 `http://localhost:26817`（首次进入强制初始化管理员账号，PBKDF2 加盐存储）。
-> **本地验收**｜使用临时数据库验证派单、投递状态与结果回写：`go test -run TestDeliveryEvidenceHTTP ./...`。
+**同一份工作，换了模型或拆成多个 Agent 之后，哪一步变慢了？**
+
+控制台 → **运行对比 → 试用示例**。不接外部 Agent 也能看见一次工具错误和一次额外的模型调用。导入两次 OTLP JSON 记录，复核多出的耗时、错误与 Token；没有采集器时，直接选本站任务回执，比较等待和回写。两种口径分开，不把拉取当成执行。
+
+[对比指南与离线命令](docs/run-diff.md) · [English](README.en.md)
+
+```bash
+git clone --branch release-readiness/2026-12-15 https://github.com/HankGuo/agent-matrix.git
+cd agent-matrix
+go build -o agent-matrix .
+AGENT_MATRIX_ADDR=127.0.0.1:26817 ./agent-matrix
+```
+
+首次访问 [本机控制台](http://127.0.0.1:26817/#/compare) 设置管理员。运行对比不新增数据库表、采集端口或模型调用。原有注册、在线心跳、派发与任务详情照常使用。
 
 [![Go](https://img.shields.io/badge/Go-1.26%2B-blue?logo=go)](https://go.dev/dl/) [![License](https://img.shields.io/badge/License-MIT-blue)](LICENSE) [![Release](https://img.shields.io/github/v/release/HankGuo/agent-matrix)](https://github.com/HankGuo/agent-matrix/releases) [![Stars](https://img.shields.io/github/stars/HankGuo/agent-matrix?style=social)](https://github.com/HankGuo/agent-matrix)
 
-
-### English Summary
-
-**Agent Matrix** is a **lightweight agent registry and liveness-monitoring center**. Target machines do
-**not** run a resident daemon — each agent performs a purely outbound one-shot registration and then reports
-heartbeats, so bringing an agent under management costs nothing on the host.
-
-- **One-command onboarding** — the WebUI generates the exact `setup.sh` command an agent needs to self-register
-- **Heartbeat + health checks** — live online state, stale detection, and a single-binary Go server
-- **Text task dispatch** — push a text task to a registered agent and read its result
-- **Zero-install on targets** — outbound-only access, no inbound ports, no service to maintain
-- **Stack** — Go 1.26+ · SQLite · Vanilla WebUI · Docker · GitHub Actions CI
-
-> Keywords: `agent registry` · `agent heartbeat monitoring` · `agent liveness check` · `agent onboarding`
-> `service registry for AI agents` · `self-hosted agent control plane` · `single binary Go server` · `task dispatch to agents` ·
-> `AI agent monitoring` · `agent heartbeat server` · `no-daemon agent onboarding` · `Go agent gateway`
-
-[English](README.en.md)
-
-<br>
 
 > 轻量 **Agent 注册 + 在线状态监控 + 文本任务派发中心**。无需在每台机器装 daemon——WebUI 里**一键生成接入指令**，发给目标 Agent 执行 `setup.sh` 即完成注册。管理端纯浏览器操作，Agent 侧纯出站访问。仅支持 Linux / macOS；Agent 执行器仅支持 OpenClaw 与 Hermes Agent。
 

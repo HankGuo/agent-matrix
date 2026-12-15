@@ -4,6 +4,17 @@
 
 [中文文档](README.md)
 
+**What changed between two runs of the same agent workflow?** Compare wall time, model token coverage and failed steps without sharing the underlying prompts. In the console, open **运行对比 → 试用示例** for a synthetic parallel-agent trace. Import OTLP JSON, or select existing Matrix receipts to review delivery evidence instead. The formats aren’t interchangeable.
+
+```bash
+git clone --branch release-readiness/2026-12-15 https://github.com/HankGuo/agent-matrix.git
+cd agent-matrix
+go build -o agent-matrix .
+AGENT_MATRIX_ADDR=127.0.0.1:26817 ./agent-matrix
+```
+
+Set the first administrator at [the local console](http://127.0.0.1:26817/#/compare). The optional [offline comparison CLI](docs/run-diff.md) shares its decision rules with the UI. No telemetry endpoint, schema migration or model call is required.
+
 <br>
 
 > A lightweight **agent registry, online-status monitor, and plain-text task dispatcher**. No daemon to install on any machine — generate a **short onboarding prompt** in the WebUI and hand it to the agent with shell access. The agent downloads the server-hosted idempotent installer `setup.sh`, registers, persists config, and installs heartbeat + task runner in one shot. The admin console is pure browser; the agent side is pure outbound access. Linux / macOS only; the only supported agent executors are OpenClaw and Hermes Agent.

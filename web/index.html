@@ -8,6 +8,7 @@
 <meta name="description" content="轻量 Agent 任务派发与监控中心：任务流优先，同一任务可持续追加、按会话演进。">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23F5F7FA'/%3E%3Crect x='2.5' y='2.5' width='27' height='27' fill='none' stroke='%231B2430' stroke-width='2'/%3E%3Ccircle cx='11' cy='11.5' r='3.2' fill='%231D6FE0'/%3E%3Ccircle cx='21' cy='11.5' r='3.2' fill='%23D4940F'/%3E%3Ccircle cx='16' cy='20.5' r='3.2' fill='%2316997B'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/run-lab.css">
 </head>
 <body>
 <a class="skip-link" href="#main">跳到主要内容</a>
@@ -30,6 +31,7 @@
       <nav class="nav" aria-label="主导航">
         <button class="nav-item" type="button" :class="{ active: view === 'tasks' }" @click="goView('tasks')">任务</button>
         <button class="nav-item" type="button" :class="{ active: view === 'agents' }" @click="goView('agents')">Agent</button>
+        <button class="nav-item" type="button" :class="{ active: view === 'compare' }" @click="goView('compare')">运行对比</button>
         <button class="nav-item" type="button" :class="{ active: view === 'settings' }" @click="goView('settings')">设置</button>
       </nav>
       <div class="topbar-right">
@@ -90,6 +92,7 @@
   <!-- 控制台 -->
   <section v-else-if="screen === 'dash'" class="dash wrap">
 
+    <run-lab v-if="view === 'compare'" :tasks="tasks"></run-lab>
     <!-- KPI 统计卡（任务视图） -->
     <div class="stats" v-show="view === 'tasks'">
       <div class="stat-card">
@@ -396,6 +399,129 @@
 <script src="/vendor/vue.global.prod.js"></script>
 <script src="/vendor/marked.min.js"></script>
 <script src="/vendor/purify.min.js"></script>
+<template id="run-lab-template">
+<section class="runlab" aria-label="运行对比">
+  <header class="rl-title">
+    <div>
+      <h1>运行对比 <span class="mono">RUN DIFF</span></h1>
+      <p>选两次相同工作的记录，看看哪一步耗时、哪里多用了 Token。文件仅在浏览器内解析，离开本页即清空。</p>
+    </div>
+    <div class="rl-actions">
+      <button type="button" class="btn text sm" @click="sample">试用示例</button>
+      <button type="button" class="btn text sm" @click="clear">清空</button>
+      <button type="button" class="btn primary sm" :disabled="!comparison" @click="save">导出对比 JSON</button>
+    </div>
+  </header>
+  <p class="rl-warning" v-if="demo">合成示例 · 候选版本增加了一次工具错误和一次模型调用。选择任一真实记录后，两侧示例都会清空。</p>
+  <div class="rl-grid">
+    <article class="rl-slot panel" v-for="(slot,i) in slots" :key="i">
+      <div class="rl-actions">
+        <span class="rl-badge mono">{{ i ? 'B' : 'A' }}</span>
+        <h2>{{ i ? '候选' : '基线' }}</h2>
+        <span v-if="runs[i]">{{ slot.origin }} · {{ runs[i].source === 'otlp' ? 'OTLP' : '回执' }}</span>
+        <select v-if="slot.runs.length > 1" :aria-label="(i ? '候选' : '基线') + '记录'" v-model.number="slot.selected" @change="select(i)">
+          <option v-for="(r,j) in slot.runs" :key="j" :value="j">#{{ j+1 }} · {{ r.steps }} 步 · {{ duration(r.wallMs) }}</option>
+        </select>
+      </div>
+      <div class="rl-actions">
+        <label class="btn text sm rl-pick">选择文件<input type="file" class="sr-only" accept=".json,.jsonl" :aria-label="(i ? '候选' : '基线') + '文件'" @change="fromFile(i,$event.target)"></label>
+        <select :aria-label="(i ? '候选' : '基线') + '任务'" @change="fromTask(i,$event.target)" :disabled="!tasks.length">
+          <option value="">{{ tasks.length ? '或选择任务回执…' : '暂无任务回执' }}</option>
+          <option v-for="(task,j) in tasks" :key="task.id" :value="task.id">{{ j+1 }} · {{ task.title }}</option>
+        </select>
+      </div>
+      <p v-if="slot.loading" role="status">本地解析中…</p>
+      <p class="error" role="alert" v-if="slot.error">{{ slot.error }}</p>
+      <p v-if="runs[i] && runs[i].partial" class="rl-warning">不完整：存在断开的父子关系、未回写或已取消的指派。</p>
+    </article>
+  </div>
+  <div class="rl-empty panel" v-if="!runs.some(Boolean)">
+    <h2>没有安装采集器？先试一次对比。</h2>
+    <p>已有数据可选择 OTLP JSON / JSONL 或本站 v1 回执。一个文件可含多条链路，按首次出现顺序编号。</p>
+    <p>每侧最多 4 MiB、4,096 步、128 条链路。文件名、原始标识、正文和时间戳不会写入对比报告。</p>
+  </div>
+  <template v-else>
+    <article class="panel rl-review">
+      <div class="rl-rules">
+        <strong v-if="mixed" class="rl-alert">数据类型不同，不能直接对比。</strong>
+        <template v-else-if="both">
+          <label class="rl-check"><input type="checkbox" v-model="paired">确认两次运行的工作和采集口径一致</label>
+          <label>耗时或 Token 增幅上限
+            <select v-model.number="threshold" aria-label="增幅上限">
+              <option v-for="n in [0,5,10,20,30,50,100]" :key="n" :value="n">{{ n }}%</option>
+            </select>
+          </label>
+        </template>
+        <p v-else>再选择另一侧的同类数据，就能计算差异。</p>
+        <strong v-if="comparison" role="status" :class="comparison.reasons.length ? 'rl-alert' : 'rl-ok'">
+          {{ comparison.reasons.length ? '需复核 · ' + comparison.reasons.map(k => findings[k]).join('、') : '已观测指标未超限' }}
+        </strong>
+      </div>
+      <div class="rl-metrics">
+        <div v-for="[key,label] in metrics" :key="key">
+          <div>{{ label }} <b v-if="comparison" class="mono">{{ delta(key) }}</b></div>
+          <p v-for="(run,i) in runs" :key="i" class="mono">
+            <small>{{ i ? 'B' : 'A' }}</small> {{ value(run,key) }}
+          </p>
+        </div>
+      </div>
+    </article>
+    <details v-if="comparison" class="panel rl-by-op">
+      <summary>对比各类操作 · 按新增错误、累计用时增量排序</summary>
+      <div class="rl-op" v-for="stat in comparison.operations" :key="stat.op">
+        <b class="mono">{{ stat.op }}</b>
+        <span>调用 {{ pair(stat, 'count') }}</span>
+        <span :class="{ 'rl-alert': stat.candidate.errors > stat.baseline.errors }">错误 {{ pair(stat, 'errors') }}</span>
+        <span>累计用时 {{ pair(stat, 'durationMs') }}</span>
+        <span>Token {{ pair(stat, 'tokens') }}</span>
+      </div>
+      <p>基线 → 候选。每类操作单独累计，包含嵌套和并行步骤，不能相加作为观察时长。</p>
+    </details>
+    <article class="panel rl-timeline" v-if="current">
+      <div class="rl-rules">
+        <div class="rl-actions">
+          <h2>步骤时间线</h2>
+          <button v-for="(run,i) in runs" :key="i" type="button" class="btn sm" :disabled="!run"
+            :class="active === i ? 'primary' : 'text'" :aria-pressed="active === i" @click="show(i)">{{ i ? 'B 候选' : 'A 基线' }}</button>
+        </div>
+        <span v-if="current.firstError" class="rl-alert">最早报告错误 #{{ current.firstError }}，不代表根因</span>
+        <label class="rl-check"><input type="checkbox" v-model="failures" @change="page=0">只看错误</label>
+      </div>
+      <div class="rl-row rl-heading">
+        <span>序号 / 操作</span><span>父步骤</span>
+        <div class="rl-axis mono"><span>0</span><span>{{ duration(scale / 2) }}</span><span>{{ duration(scale) }}</span></div>
+        <span>耗时</span><span>输入 / 输出</span><span>状态</span>
+      </div>
+      <div v-for="row in visible" :key="row.number" class="rl-row" :class="{ 'rl-bad': row.state === 'error' }">
+        <span class="mono rl-name"><small>#{{ row.number }}</small>
+          {{ '·'.repeat(Math.min(4,row.depth)) }} {{ row.op === 'assignment' ? '指派 · 第 ' + row.round + ' 轮' : row.op }}
+        </span>
+        <span class="mono rl-parent">{{ row.parent ? '↳ #' + row.parent : '—' }}</span>
+        <svg class="rl-line" viewBox="0 0 1000 16" preserveAspectRatio="none" aria-hidden="true">
+          <path d="M1 0V16M500 0V16M999 0V16" stroke="#ced8e2" stroke-width="2" />
+          <rect :x="Math.min(996,row.startMs/scale*1000)" y="3" :width="Math.max(4,(row.endMs-row.startMs)/scale*1000)" height="10" rx="3" />
+          <line v-if="row.pullMs != null" :x1="row.pullMs/scale*1000" :x2="row.pullMs/scale*1000" y1="0" y2="16" stroke="#1b2430" stroke-width="4" />
+        </svg>
+        <span class="mono rl-duration"><span class="sr-only">开始 {{ duration(row.startMs) }}，耗时 </span>{{ duration(row.endMs-row.startMs) }}</span>
+        <span class="mono rl-tokens">{{ row.input ?? '—' }} / {{ row.output ?? '—' }}</span>
+        <span class="rl-state">{{ states[row.state] }}</span>
+      </div>
+      <p class="rl-empty" v-if="!filtered.length">没有报告错误的步骤。</p>
+      <div class="rl-rules">
+        <span>{{ filtered.length }} 步 · {{ current.source === 'receipt' ? '竖线表示服务端记录拉取，非确认执行' : '生成调用 Token 覆盖 ' + current.measured + '/' + current.calls }}</span>
+        <div class="rl-actions" v-if="filtered.length > 16">
+          <button type="button" class="btn sm text" :disabled="page === 0" @click="page--">上一页</button>
+          <span>{{ page + 1 }} / {{ Math.ceil(filtered.length / 16) }}</span>
+          <button type="button" class="btn sm text" :disabled="(page+1)*16 >= filtered.length" @click="page++">下一页</button>
+        </div>
+      </div>
+    </article>
+    <p>报告只比较可观测的运行指标，不评价交付质量。观察时长不重复叠加并行步骤；生成调用未完整记录输入输出时，Token 总数显示为「—」，不按 0 计算。</p>
+  </template>
+</section>
+</template>
+<script src="/run-engine.js"></script>
+<script src="/run-lab.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>
