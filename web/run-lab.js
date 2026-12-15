@@ -29,7 +29,15 @@ function exampleRun(candidate) {
 function newSlot() { return { runs: [], selected: 0, loading: false, error: "", origin: "" }; }
 const RunLab = {
   template: "#run-lab-template",
-  props: { tasks: Array },
+  props: { tasks: Array, inspection: Object },
+  created() {
+    if (this.inspection) {
+      this.slots = this.inspection.runs.map(run => ({...newSlot(), runs:[run]}));
+      this.paired = true;
+      this.demo = this.inspection.synthetic;
+      this.active = 1;
+    }
+  },
   data() {
     return { slots: [newSlot(), newSlot()], workers: Vue.markRaw([null, null]),
       requests: Vue.markRaw([null, null]), demo: false, threshold: 20, paired: false,

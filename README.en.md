@@ -1,5 +1,9 @@
 # Agent Matrix
 
+**Faster, but wrong on a critical task?**
+
+[Release Review](docs/cohort.md) checks paired OTLP batches against your external outcomes. Catch pass-to-fail cases, inspect inconsistent repeats, drill down into their traces and export JUnit without uploading prompts. In the console, choose **运行对比 → 批量验收** or try `node review-cohort.cjs --demo` with Node 22+. Exit 2 is intentional: a critical regression survives an improved aggregate score. Bring your own acceptance tests; this does not judge answers.
+
 [![Go](https://img.shields.io/badge/Go-1.26%2B-blue?logo=go)](https://go.dev/dl/) [![License](https://img.shields.io/badge/License-MIT-blue)](LICENSE) [![Release](https://img.shields.io/github/v/release/HankGuo/agent-matrix)](https://github.com/HankGuo/agent-matrix/releases) [![Stars](https://img.shields.io/github/stars/HankGuo/agent-matrix?style=social)](https://github.com/HankGuo/agent-matrix)
 
 [中文文档](README.md)

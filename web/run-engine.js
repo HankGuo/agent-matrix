@@ -45,7 +45,7 @@ const RunEngine = (() => {
     return { op, input: get("gen_ai.usage.input_tokens"), output: get("gen_ai.usage.output_tokens") };
   }
 
-  function otlp(records) {
+  function otlp(records, index) {
     const traces = new Map();
     let count = 0;
     for (const rec of records) {
@@ -74,6 +74,8 @@ const RunEngine = (() => {
       }
     }
     check(count);
+    // An explicit index is private to the importer. Never attach IDs to projected runs.
+    if (index) for (const key of traces.keys()) index.set(key, index.size);
     return Array.from(traces.values(), byId => {
       // Iterative depth assignment, bounded by the number of rows even on a long chain.
       let broken = false, roots = 0;
@@ -162,16 +164,16 @@ const RunEngine = (() => {
       calls, measured, tokens: measured && measured === calls ? tokens : null, rows,
     };
   }
-  function parse(text) {
+  function parse(text, index) {
     check(typeof text === "string");
     check(text.length <= maxBytes && new TextEncoder().encode(text).length <= maxBytes, "limit");
     let doc;
     try { doc = JSON.parse(text); } catch {
       const lines = text.split(/\r?\n/).filter(line => line.trim());
       check(lines.length > 1 && lines.length <= 256);
-      return otlp(lines.map(line => JSON.parse(line)));
+      return otlp(lines.map(line => JSON.parse(line)), index);
     }
-    return doc?.schema === "agent-matrix.task-receipt.v1" ? receipt(doc) : otlp([doc]);
+    return doc?.schema === "agent-matrix.task-receipt.v1" ? receipt(doc) : otlp([doc], index);
   }
   function breakdown(a, b) {
     // Inclusive operation time, NOT wall time: parent and parallel durations can overlap.

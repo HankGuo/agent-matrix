@@ -168,6 +168,9 @@ async function main() {
     page.off('request', observe);
     assert.deepEqual(remote, []);
     assert.deepEqual(leaks, []);
+    await require("./cohort.browser.cjs")(page,base);
+    assert.deepEqual(pageErrors,[]);
+    assert.deepEqual(leaks,[]);
     console.log('PASS: Run Diff desktop/mobile -> sample, live receipt, local OTLP, thresholds, sanitized download');
     console.log('PASS: real Chromium -> admin task -> inert pull/report -> two payload-free receipt downloads');
   } finally {

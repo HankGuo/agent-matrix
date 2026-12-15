@@ -31,7 +31,7 @@
       <nav class="nav" aria-label="主导航">
         <button class="nav-item" type="button" :class="{ active: view === 'tasks' }" @click="goView('tasks')">任务</button>
         <button class="nav-item" type="button" :class="{ active: view === 'agents' }" @click="goView('agents')">Agent</button>
-        <button class="nav-item" type="button" :class="{ active: view === 'compare' }" @click="goView('compare')">运行对比</button>
+        <button class="nav-item" type="button" :class="{ active: view === 'compare' || view === 'cohort' }" @click="goView('compare')">运行对比</button>
         <button class="nav-item" type="button" :class="{ active: view === 'settings' }" @click="goView('settings')">设置</button>
       </nav>
       <div class="topbar-right">
@@ -92,7 +92,12 @@
   <!-- 控制台 -->
   <section v-else-if="screen === 'dash'" class="dash wrap">
 
+    <div class="rl-actions cg-modes" v-if="view === 'compare' || view === 'cohort'">
+      <button class="btn sm" :class="view==='compare'?'primary':'text'" @click="goView('compare')">单次对比</button>
+      <button class="btn sm" :class="view==='cohort'?'primary':'text'" @click="goView('cohort')">批量验收</button>
+    </div>
     <run-lab v-if="view === 'compare'" :tasks="tasks"></run-lab>
+    <cohort-view v-if="view === 'cohort'"></cohort-view>
     <!-- KPI 统计卡（任务视图） -->
     <div class="stats" v-show="view === 'tasks'">
       <div class="stat-card">
@@ -402,19 +407,20 @@
 <template id="run-lab-template">
 <section class="runlab" aria-label="运行对比">
   <header class="rl-title">
-    <div>
+    <div v-if="!inspection">
       <h1>运行对比 <span class="mono">RUN DIFF</span></h1>
       <p>选两次相同工作的记录，看看哪一步耗时、哪里多用了 Token。文件仅在浏览器内解析，离开本页即清空。</p>
     </div>
     <div class="rl-actions">
-      <button type="button" class="btn text sm" @click="sample">试用示例</button>
-      <button type="button" class="btn text sm" @click="clear">清空</button>
+      <b v-if="inspection">单次度量 · 不影响整批结论{{demo ? ' · 合成示例' : ''}}</b>
+      <button type="button" class="btn text sm" v-if="!inspection" @click="sample">试用示例</button>
+      <button type="button" class="btn text sm" v-if="!inspection" @click="clear">清空</button>
       <button type="button" class="btn primary sm" :disabled="!comparison" @click="save">导出对比 JSON</button>
     </div>
   </header>
-  <p class="rl-warning" v-if="demo">合成示例 · 候选版本增加了一次工具错误和一次模型调用。选择任一真实记录后，两侧示例都会清空。</p>
+  <p class="rl-warning" v-if="demo && !inspection">合成示例 · 候选版本增加了一次工具错误和一次模型调用。选择任一真实记录后，两侧示例都会清空。</p>
   <div class="rl-grid">
-    <article class="rl-slot panel" v-for="(slot,i) in slots" :key="i">
+    <article v-show="!inspection" class="rl-slot panel" v-for="(slot,i) in slots" :key="i">
       <div class="rl-actions">
         <span class="rl-badge mono">{{ i ? 'B' : 'A' }}</span>
         <h2>{{ i ? '候选' : '基线' }}</h2>
@@ -520,8 +526,130 @@
   </template>
 </section>
 </template>
+<template id="cohort-template">
+<section class="runlab cohort" aria-label="批量验收">
+  <div v-show="!pair" class="runlab">
+    <header class="rl-title">
+      <div>
+        <h1>批量验收 <span class="mono">RELEASE REVIEW</span></h1>
+        <p>更快的版本，也可能把原来稳定的任务做错。用自己的验收结果判断，不把调用成功当作交付成功。</p>
+      </div>
+      <div class="rl-actions">
+        <button class="btn text sm" @click="reset">重置</button>
+        <button class="btn primary sm" @click="load(true)">体验一次关键退步</button>
+      </div>
+    </header>
+    <article class="panel">
+      <div class="cg-files">
+        <div v-for="(key,i) in names" :key="key">
+          <label class="rl-pick">
+            <small class="mono">{{ ['A','B','C'][i] }} / {{ key }}</small>
+            <strong>{{ sources[i] ? '已选 · ' + display(sources[i].size,' B') : '选择文件 +' }}</strong>
+            <input class="sr-only" :accept="i===2 ? '.json' : '.json,.jsonl'" type="file" :aria-label="key" @change="choose(i,$event.target)">
+          </label>
+          <button class="btn text sm" @click="example(i)">下载示例 {{ ['A','B','C'][i] }}</button>
+        </div>
+        <button class="btn primary" :disabled="!allFiles || !!worker" @click="load(false)">本地验收</button>
+      </div>
+      <details class="cg-help">
+        <summary>如何配对？需要准备什么？</summary>
+        <p>导出同一测试集的两批 OTLP JSON / JSONL（每侧 ≤ 4 MiB、4,096 步）。在示例 C 中按任务和重复次序填入每次独立运行的 traceId 与外部测试结果（true、false 或 null），设置 critical 和阈值，将真实数据的 synthetic 设为 false。最多 128 对，C ≤ 128 KiB。</p>
+        <p>顺序可变，不按时间或名字猜测对应关系。丢失、未评分、断链、计划外记录不能静默通过。应用不会执行测试、校验人工标签或上传输入；本页关闭即清空。请妥善保管包含标识的输入文件。</p>
+      </details>
+    </article>
+    <p role="alert" class="rl-warning" v-if="message">{{ message }}</p>
+    <p role="status" v-if="worker">正在浏览器内配对…</p>
+    <template v-if="report">
+      <article class="panel">
+        <div class="rl-rules">
+          <div class="rl-actions">
+            <b class="cg-tag" v-if="report.synthetic">合成演示</b>
+            <b class="cg-tag" v-if="report.modified">模拟门槛</b>
+            <h2 role="status" :class="report.decision === 'review' ? 'rl-alert' : 'rl-ok'">
+              {{ report.decision === 'review' ? '需复核' : '已观测指标达标' }} · {{ report.flagged }}/{{ report.total }} 项预警
+            </h2>
+          </div>
+          <div class="rl-actions">
+            <button class="btn text sm" @click="exportReport(false)">下载摘要 JSON</button>
+            <button class="btn text sm" :disabled="report.modified" @click="exportReport(true)">JUnit XML</button>
+          </div>
+        </div>
+        <p class="rl-warning" v-if="report.unassigned.some(Boolean)">未分配记录：基线 {{ report.unassigned[0] }}，候选 {{ report.unassigned[1] }}。不计入下方数字，先补齐计划或重做导出。</p>
+        <div class="rl-metrics">
+          <div v-for="[label,a,b] of [
+            ['外部验收通过 / 计划', rates(report.baseline), rates(report.candidate)],
+            ['每次都通过的任务', report.allPass[0]+'/'+report.total, report.allPass[1]+'/'+report.total],
+            ['P95 · 全部运行', display(report.baseline.p95,' ms'), display(report.candidate.p95,' ms')],
+            ['总 Token', display(report.baseline.tokens), display(report.candidate.tokens)]
+          ]" :key="label">
+            <div>{{ label }}</div>
+            <p class="mono"><small>A</small> {{ a }}</p><p class="mono"><small>B</small> {{ b }}</p>
+          </div>
+        </div>
+        <div class="rl-rules">
+          <span>已配对 {{ report.paired }}/{{ report.baseline.attempts }} · 重复测试 {{ report.repeated }} 项 · 候选时好时坏 {{ report.inconsistent }} 项</span>
+          <span>缺记录或评分不算通过。仅比较本批，不保证下一次稳定。</span>
+        </div>
+      </article>
+      <div class="panel rl-actions cg-tune">
+        <span>模拟门槛</span>
+        <label v-for="[key,title] of policies" :key="key">{{ title }}
+          <select :aria-label="title" v-model.number="rules[key]">
+            <option v-for="value in [...new Set([0,10,20,30,50,80,90,95,100,input.rules[key]])].sort((a,b)=>a-b)" :key="value" :value="value">{{ value }}%</option>
+          </select>
+        </label>
+        <button class="btn text sm" :disabled="!report.modified" @click="rules={...input.rules}">还原验收规则</button>
+      </div>
+      <div class="cg-grid">
+        <article class="panel">
+          <div class="rl-rules">
+            <h2>任务清单</h2>
+            <label class="rl-check"><input type="checkbox" v-model="onlyAlerts">仅预警</label>
+          </div>
+          <div class="cg-scroll">
+            <button type="button" class="cg-task" v-for="c in visible" :key="c.number"
+              :aria-pressed="current?.number === c.number" @click="focus=c.number">
+              <span><b>任务 {{ c.number }}</b>{{ c.critical ? ' · 关键' : '' }}</span>
+              <span class="mono" :class="{'rl-alert': c.reasons.length}">{{ rates(c.a) }} → {{ rates(c.b) }}</span>
+              <small>{{ c.reasons.map(key=>reasons[key]).join(' · ') || '已观测指标达标' }}</small>
+            </button>
+            <p v-if="!visible.length" class="cg-muted">当前筛选无结果。</p>
+          </div>
+        </article>
+        <article class="panel cg-details" v-if="current" ref="details">
+          <div class="rl-rules">
+            <h2>任务 {{ current.number }} · {{ current.critical ? '关键 · 每次都须通过' : '逐次验收' }}</h2>
+            <b :class="current.reasons.length ? 'rl-alert' : 'rl-ok'">{{ current.reasons.map(k=>reasons[k]).join(' / ') || '未触发预警' }}</b>
+          </div>
+          <div class="cg-muted">P95 {{ display(current.a.p95,' ms') }} → {{ display(current.b.p95,' ms') }}　·　Token {{ display(current.a.tokens) }} → {{ display(current.b.tokens) }}</div>
+          <div class="cg-pair" v-for="sample of current.examples" :key="sample.trial"
+            :class="{'cg-lost': sample.before && sample.after === false}">
+            <b class="mono">#{{ sample.trial }}</b>
+            <div v-for="(s,i) in [sample.before,sample.after]" :key="i">
+              <b :class="{'rl-alert': s !== true}">{{ i===0?'A':'B' }} · {{ cells(s,sample.absent[i]) }}</b>
+              <p>{{ display(sample.elapsedMs[i],' ms') }}</p>
+              <small>错误步骤 {{ display(sample.errors[i]) }}</small>
+            </div>
+            <button class="btn text sm" :disabled="sample.absent.some(Boolean)" @click="inspect(sample.trial)">查时间线</button>
+          </div>
+        </article>
+      </div>
+      <p>各题独立判断，任何一次由过转错都须复核，不能用另一题的提升抵销。P95 使用最近秩，小样本可能就是最大值；Token 不等于金额。模拟不改变原始计划。</p>
+    </template>
+  </div>
+  <template v-if="pair">
+    <div class="rl-actions" ref="timelines">
+      <button class="btn text sm" @click="back">← 返回批量验收</button>
+      <b>{{ pair.title }} · 仅查看运行数据，批量验收仍以外部标注为准</b>
+    </div>
+    <run-lab :tasks="[]" :inspection="pair"></run-lab>
+  </template>
+</section>
+</template>
 <script src="/run-engine.js"></script>
+<script src="/cohort.js"></script>
 <script src="/run-lab.js"></script>
+<script src="/cohort-view.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

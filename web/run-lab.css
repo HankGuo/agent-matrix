@@ -71,3 +71,38 @@
   .rl-op { grid-template-columns: 1fr 1fr; padding: 10px 12px; }
   .rl-op > b { grid-column: 1 / -1; }
 }
+
+/* Cohort triage. Inputs stay in a local worker and show only byte counts. */
+.cg-modes { margin-bottom: 22px; }
+.cg-files, .cg-grid { display:grid; gap:16px; align-items:start; grid-template-columns:minmax(0,1fr) minmax(0,1.8fr); }
+.cg-files { grid-template-columns:repeat(3,minmax(0,1fr)) auto; padding:16px 20px; align-items:center; }
+.cg-files label { display:grid; padding:12px; border-radius:8px; border:1px dashed var(--line-strong); gap:5px; cursor:pointer; }
+.cg-files label:hover { border-color:var(--blue); background:var(--blue-soft); }
+.cg-files strong { color:var(--blue); font-size:14px; }
+.cg-files button.text { margin-top:5px; }
+.cg-tune { padding:12px 20px; justify-content:space-between; font-size:13px; }
+.cg-tune label { white-space:nowrap; }
+.cg-tune select { margin-left:4px; }
+.cg-tag { display:inline-block; font-size:12px; color:var(--blue); background:var(--blue-soft); padding:3px 7px; border-radius:4px; }
+.cg-pair, .cg-task { display:grid; align-items:center; gap:12px; padding:15px 20px; border-top:1px solid var(--line); }
+.cg-task { border:0; border-top:1px solid var(--line); cursor:pointer; grid-template-columns:1fr auto; width:100%; text-align:left; color:var(--ink); background:transparent; gap:5px; font:inherit; }
+.cg-task small { grid-column:1/-1; color:var(--ink-2); }
+.cg-task:hover, .cg-task[aria-pressed=true] { background:var(--blue-soft); box-shadow:inset 3px 0 var(--blue); }
+.cg-task:focus-visible { outline-offset:-3px; }
+.cg-pair { grid-template-columns:40px 1fr 1fr auto; font-variant-numeric:tabular-nums; }
+.cg-pair p { overflow-wrap:anywhere; }
+.cg-lost { background:#fff2ef; }
+.cg-muted, .cg-help { font-size:13px; padding:12px 20px; }
+.cg-help { border-top:1px solid var(--line); }
+.cg-help summary { cursor:pointer; }
+.cg-help p { margin-top:8px; }
+.cg-scroll { max-height:600px; overflow:auto; }
+@media(max-width:850px) {
+  .cg-files,.cg-grid { grid-template-columns:1fr; gap:9px; }
+  .cg-files { padding:10px; }
+  .cg-files>div { display:flex; align-items:center; gap:5px; }
+  .cg-files label { flex:1; padding:7px; }
+  .cg-pair { grid-template-columns:30px 1fr 1fr; gap:6px; padding:10px; }
+  .cg-pair button { grid-column:2/-1; }
+  .cg-scroll { max-height:245px; }
+}

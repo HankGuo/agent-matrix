@@ -452,7 +452,7 @@ const app = createApp({
     applyHash() {
       const h = location.hash;
       const m = h.match(/^#\/tasks\/(tsk_[0-9a-f]+)$/);
-      this.view = h === "#/compare" ? "compare" : h.startsWith("#/agents") ? "agents" : h.startsWith("#/settings") ? "settings" : "tasks";
+      this.view = h === "#/cohort" ? "cohort" : h === "#/compare" ? "compare" : h.startsWith("#/agents") ? "agents" : h.startsWith("#/settings") ? "settings" : "tasks";
       if (this.view === "settings") this.loadSettings();
       if (m) {
         // 防止 openTaskDetail 内部补写 hash 造成的重入
@@ -995,4 +995,5 @@ app.component("att-item", {
 });
 
 app.component("run-lab", RunLab);
+app.component("cohort-view", CohortView);
 appVm = app.mount("#app");
