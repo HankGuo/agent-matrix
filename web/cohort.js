@@ -85,11 +85,12 @@ const Cohort = (function (engine) {
     const sum = key => included.reduce((n, {run}) => n + run[key], 0);
     const missing = items.length - included.length;
     const calls = sum("calls");
+    const p95Ns = missing ? null : percentile95(included.map(({run}) => run.wallNs));
     const tokens = !missing && calls && calls === sum("measured") ? sum("tokens") : null;
     return {
       attempts: items.length, passed, failed, unscored, missing, partial,
       errors: sum("errors"), calls, tokens,
-      p95: missing ? null : percentile95(included.map(({run}) => run.wallMs)),
+      p95Ns, p95: p95Ns == null ? null : p95Ns / 1e6,
       allPass: unscored ? null : passed === items.length,
       inconsistent: passed > 0 && failed > 0,
     };
@@ -97,7 +98,6 @@ const Cohort = (function (engine) {
   function evaluate(entry, rules) {
     const [a, b] = [0,1].map(i => stats(entry.trials.map(t => t[i])));
     const reasons = [];
-    const over = (before, after, pct) => after > before * (100 + pct) / 100;
     const examples = entry.trials.map(([x,y], i) => ({
       trial: i + 1,
       before: x.run ? x.pass : null, after: y.run ? y.pass : null,
@@ -113,11 +113,11 @@ const Cohort = (function (engine) {
     if (!b.unscored && b.passed * 100 < rules.minimumPassPercent * b.attempts) reasons.push("floor");
     if (!a.missing && !b.missing) {
       if (b.errors > a.errors) reasons.push("errors");
-      if (over(a.p95, b.p95, rules.wallPercent)) reasons.push("wall");
+      if (engine.over(a.p95Ns, b.p95Ns, rules.wallPercent)) reasons.push("wall");
       if (a.calls || b.calls) {
         if (a.tokens == null || b.tokens == null ||
             entry.trials.some(([x,y]) => Boolean(x.run.calls) !== Boolean(y.run.calls))) reasons.push("coverage");
-        else if (over(a.tokens, b.tokens, rules.tokenPercent)) reasons.push("tokens");
+        else if (engine.over(a.tokens, b.tokens, rules.tokenPercent)) reasons.push("tokens");
       }
     }
     return { number: entry.number, critical: entry.critical, a, b, reasons, examples };

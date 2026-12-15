@@ -141,3 +141,27 @@ test("supports 128 independently identified paired observations with different r
   cases.push(cases[0]);
   assert.throws(() => load(pack(a),pack(b),JSON.stringify(plan)),/limit/);
 });
+
+test("inclusive nanosecond and large integer token limits never drift at the exact boundary", () => {
+  const engine = require("../web/run-engine.js");
+  for (const [base,limit] of [[2000000080n,2400000096n], [7505999378950820n,9007199254740984n]]) {
+    const mark = (id, ns) => JSON.stringify({resourceSpans:[{scopeSpans:[{spans:[{
+      traceId:id.repeat(32),spanId:"1".repeat(16),startTimeUnixNano:"1000",endTimeUnixNano:String(1000n+ns),
+    }]}]}]});
+    const manifest = {...JSON.parse(sample()[2]),synthetic:false,cases:[{critical:true,trials:[
+      {a:"a".repeat(32),b:"b".repeat(32),before:true,after:true},
+    ]}]};
+    const first = mark("a",base);
+    for (const delta of [0n,1n]) {
+      const second = mark("b",limit+delta);
+      const r = review(load(first,second,JSON.stringify(manifest)));
+      const expected = delta ? ["wall"] : [];
+      assert.deepEqual(r.cases[0].reasons,expected);
+      assert.equal(r.cases[0].b.p95Ns,Number(limit+delta));
+      const single=engine.compare(engine.parse(first)[0],engine.parse(second)[0],20);
+      assert.deepEqual(single.reasons,delta ? ["time"] : []);
+    }
+  }
+  assert.equal(engine.over(60000000000000,72000000000000,20),false);
+  assert.equal(engine.over(60000000000000,72000000000001,20),true);
+});

@@ -97,11 +97,15 @@ const RunEngine = (() => {
         a.start === b.start ? a.depth - b.depth : a.start < b.start ? -1 : 1);
       rows.forEach((row, index) => { row.number = index + 1; });
       const start = rows[0].start;
-      return project("otlp", broken || roots !== 1, rows.map(r => ({
+      const run = project("otlp", broken || roots !== 1, rows.map(r => ({
         op: r.op, depth: r.depth, parent: byId.get(r.parent)?.number ?? null,
         startMs: ms(r.start - start), endMs: ms(r.end - start), state: r.state,
         input: r.input, output: r.output,
       })));
+      // Rows already passed ms()'s safe-integer guard. Keep the exact duration
+      // for budget tests; using the displayed decimal milliseconds loses bits.
+      run.wallNs = Number(rows.reduce((end, row) => row.end > end ? row.end : end, start) - start);
+      return run;
     });
   }
 
@@ -195,20 +199,23 @@ const RunEngine = (() => {
       (y.candidate.errors - y.baseline.errors) - (x.candidate.errors - x.baseline.errors) ||
       (y.candidate.durationMs - y.baseline.durationMs) - (x.candidate.durationMs - x.baseline.durationMs));
   }
+  function over(before, after, percent) {
+    return BigInt(after) * 100n > BigInt(before) * BigInt(100 + percent);
+  }
   function compare(a, b, threshold) {
     check(a && b && a.source === b.source, "mixed");
     check(Number.isSafeInteger(threshold) && threshold >= 0 && threshold <= 1000, "threshold");
     const reasons = [];
     if (a.partial || b.partial) reasons.push("incomplete");
     if (b.errors > a.errors) reasons.push("errors");
-    if (b.wallMs > a.wallMs * (100 + threshold) / 100) reasons.push("time");
+    if (over(a.wallNs ?? a.wallMs, b.wallNs ?? b.wallMs, threshold)) reasons.push("time");
     if (a.tokens != null && b.tokens != null) {
-      if (b.tokens > a.tokens * (100 + threshold) / 100) reasons.push("tokens");
+      if (over(a.tokens, b.tokens, threshold)) reasons.push("tokens");
     } else if (a.source === "otlp" && (a.calls || b.calls)) reasons.push("coverage");
     return { schema: "agent-matrix.run-comparison.v1", thresholdPercent: threshold,
       decision: reasons.length ? "review" : "within_observed_limits", reasons, operations: breakdown(a, b), baseline: a, candidate: b };
   }
-  return { parse, compare, maxBytes };
+  return { parse, compare, maxBytes, over };
 })();
 
 if (typeof module !== "undefined") module.exports = RunEngine;
