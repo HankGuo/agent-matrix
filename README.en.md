@@ -262,6 +262,7 @@ Rules:
 
 - **A pull is not an acknowledgement.** The server sets `delivered` before writing the HTTP response. Neither this nor a heartbeat proves the client received the task or started executing it. The legacy aggregate `running` means “waiting for a result” in the UI.
 - Admin lists and details include the read-only `assignments[].delivery_evidence`: `awaiting_pull`, `delivery_unconfirmed`, `result_reported`, or `unknown`. No client or database migration is needed. Mixed cancellations and completed reports aggregate to `partial`, not an indefinitely pending task.
+- Use **下载任务回执 / Download task receipt** in the task detail to save current status without sharing task payloads. See [pilot and verification](docs/task-receipt.md).
 - Run `go test -run TestDeliveryEvidenceHTTP ./...` to check the lifecycle locally.
 - **Write-back is single-shot**: only a delivered assignment accepts a result, exactly once; repeats get 409
 - **No automatic timeout requeue**: autonomous agents have unpredictable runtimes; auto-requeue would cause duplicate execution. A delivered assignment with no result after 10 minutes is flagged overdue, not failed. Verify the original attempt before requeuing; a second execution may have side effects or cost money.
@@ -387,6 +388,7 @@ All state lives in the single SQLite file at `AGENT_MATRIX_DB`; a restart never 
 | `POST` | `/api/tasks` | session cookie | Create a task @ 1-20 agents (JSON for text-only, or multipart with ≤10 attachments of ≤100MB each, each with a caption) |
 | `POST` | `/api/tasks/{id}/followup` | session cookie | Append a round (`content` required; `agent_ids` defaults to the task's current agents), creating seq+1 assignments |
 | `GET` | `/api/tasks`, `/api/tasks/{id}` | session cookie | Task list / detail (detail includes full results and attachment lists) |
+| `GET` | `/api/tasks/{id}/receipt` | session cookie | Download a metadata-only JSON task receipt |
 | `POST` | `/api/tasks/{id}/cancel` | session cookie | Cancel task (unfinished assignments become canceled) |
 | `POST` | `/api/tasks/{id}/delete` | session cookie | Delete task (cascades to assignments, results and all attachment files; irreversible) |
 | `GET` | `/api/attachments/{id}` | session cookie | Preview / download an attachment (allowlisted types inline, others forced download; `?download=1` forces download) |

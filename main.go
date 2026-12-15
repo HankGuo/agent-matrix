@@ -115,6 +115,7 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("POST /api/tasks", s.requireAdmin(s.handleCreateTask))
 	mux.HandleFunc("GET /api/tasks", s.requireAdmin(s.handleListTasks))
 	mux.HandleFunc("GET /api/tasks/{id}", s.requireAdmin(s.handleTaskDetail))
+	mux.HandleFunc("GET /api/tasks/{id}/receipt", s.requireAdmin(s.handleTaskReceipt))
 	mux.HandleFunc("POST /api/tasks/{id}/cancel", s.requireAdmin(s.handleCancelTask))
 	mux.HandleFunc("POST /api/tasks/{id}/followup", s.requireAdmin(s.handleCreateFollowup))
 	mux.HandleFunc("POST /api/tasks/{id}/delete", s.requireAdmin(s.handleDeleteTask))

@@ -283,6 +283,7 @@ stateDiagram-v2
 
 - **在服务端登记拉取不等于 Agent 已接收**：`GET /api/agent/tasks` 先把 pending 置为 delivered，再发送响应。网络中断时，服务端无法确认客户端是否收到，更不能据此断言已经开跑。在线心跳不证明任务进展。
 - 管理端列表和详情新增只读字段 `assignments[].delivery_evidence`：`awaiting_pull`（待拉取）、`delivery_unconfirmed`（已登记拉取，未确认收到）、`result_reported`（结果已回写）、`unknown`（没有足够记录）。与旧的 `status` 并存，无须迁移数据库或升级 Agent。没有新增执行器回执协议。
+- 任务详情中点 **下载任务回执**，可留档当前状态，不暴露任务数据。参见 [试点与复验](docs/task-receipt.md)。
 - **回写一次性**：仅 delivered 状态的指派可以写回结果，且只能成功写一次；重复写回返回 409
 - **不做自动超时重派**：自治 Agent 的执行时长不可预估，自动重派会导致重复执行。delivered 超过 10 分钟无结果只标记「超时未回写」，不是失败。确认原任务不会继续产生副作用后，管理员才能安全地选择手动重投。
 - 保留任务聚合值 `running`，界面显示「待回写」。部分指派被取消、其余均已回写时显示「部分未完成」而非「待执行」。
@@ -407,6 +408,7 @@ git pull && go build -o agent-matrix . && systemctl restart agent-matrix   # 或
 | `POST` | `/api/tasks` | 会话 Cookie | 创建任务并 @ 1-20 个 Agent（JSON 纯文本，或 multipart 带 ≤10 个附件，每个 ≤100MB、可带说明） |
 | `POST` | `/api/tasks/{id}/followup` | 会话 Cookie | 继续任务：追加一轮指令（`content` 必填，`agent_ids` 缺省沿用任务现有 Agent），生成 seq+1 的新指派 |
 | `GET` | `/api/tasks`、`/api/tasks/{id}` | 会话 Cookie | 任务列表 / 详情（详情含各指派结果全文与附件清单） |
+| `GET` | `/api/tasks/{id}/receipt` | 会话 Cookie | 下载仅含状态元数据的 JSON 回执 |
 | `POST` | `/api/tasks/{id}/cancel` | 会话 Cookie | 取消任务（未结束指派全部置 canceled） |
 | `POST` | `/api/tasks/{id}/delete` | 会话 Cookie | 删除任务（级联删除指派、结果与全部附件文件，不可恢复） |
 | `GET` | `/api/attachments/{id}` | 会话 Cookie | 预览 / 下载附件（白名单类型 inline，其余强制下载；`?download=1` 强制下载） |

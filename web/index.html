@@ -314,6 +314,10 @@
         <span class="mono muted small">{{ detail.task.id }}</span>
         <span class="muted small">创建于 {{ fmtTime(detail.task.created_at) }}<template v-if="detail.task.canceled_at">，取消于 {{ fmtTime(detail.task.canceled_at) }}</template></span>
       </p>
+      <div class="task-receipt">
+        <a class="btn" :href="'/api/tasks/' + detail.task.id + '/receipt'" download>下载任务回执</a>
+        <p class="muted small">仅导出 ID、状态和时间，不含指令、结果与附件。</p>
+      </div>
       <div>
         <div class="round" v-for="r in rounds" :key="r.seq">
           <div class="round-label">{{ rounds.length > 1 ? '第 ' + r.seq + ' 轮 / 共 ' + rounds.length + ' 轮' : '任务指令' }}</div>
