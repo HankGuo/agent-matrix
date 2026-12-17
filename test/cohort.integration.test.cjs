@@ -52,3 +52,26 @@ test("CLI errors fail closed without raw input, parser detail or local paths", t
     assert.doesNotMatch(result.stderr,/private|SyntaxError|tmp\/|traceId/);
   }
 });
+
+test("a real CLI review blocks a missing trace in an otherwise passing candidate", t => {
+  const run = suite(t);
+  const data = engine.sample();
+  const plan = JSON.parse(data[2]);
+  plan.synthetic = false;
+  const pair = plan.cases[1].trials[2];
+  pair.after = true;
+  data[2] = JSON.stringify(plan);
+  const candidate = JSON.parse(data[1]);
+  const scope = candidate.resourceSpans[0].scopeSpans[0];
+  scope.spans = scope.spans.filter(span => span.traceId !== pair.b);
+  data[1] = JSON.stringify(candidate);
+  const result = run(data);
+  assert.equal(result.status, 2);
+  const report = JSON.parse(result.stdout);
+  assert.equal(report.decision, "review");
+  assert.equal(report.candidate.missing, 1);
+  assert.ok(report.cases[1].reasons.includes("missing"));
+  const junit = run(data, true);
+  assert.equal(junit.status, 2);
+  assert.match(junit.stdout, /missing/);
+});

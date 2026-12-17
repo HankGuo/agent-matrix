@@ -72,24 +72,29 @@ review:
 ## Verification
 
 ```sh
-node --test test/*.test.cjs
+npm ci --ignore-scripts
+npm test
+npm run test:otel
 go test -race -count=1 ./...
 go vet ./...
 go build -o /tmp/agent-matrix-review .
-# Playwright + Chromium; optional PLAYWRIGHT_MODULE and CHROMIUM_PATH
-AGENT_MATRIX_BIN=/tmp/agent-matrix-review node test/browser-receipt.cjs
+npx --no-install playwright install chromium
+# Optional: PLAYWRIGHT_MODULE and CHROMIUM_PATH for existing local installations.
+AGENT_MATRIX_BIN=/tmp/agent-matrix-review npm run test:browser
 ```
 
 Tests include shuffled batches, duplicate IDs, out-of-plan traces, missing evidence, mixed repeat counts up to the 128-pair boundary, strict numeric limits, privacy checks, CLI exit statuses, and Chromium through the real embedded dashboard. The browser checks local files against CLI output, attempts a damaged replacement and observes no uploads for the local flow. They do not test external model quality or a real hosted CI provider.
 
-### Optional: generate the three inputs from a real JS SDK
+### Generate the three inputs from a real JS SDK
 
-[This runnable harness](../examples/paired-otel.cjs) instruments a local arithmetic fixture with an in-memory OpenTelemetry JS exporter. It intentionally gets one answer wrong despite successful execution. No inference, network exporter, or production traffic. Replace the fixture with your own test in your harness, recording its trace ID and independent assertion together. SDK dependencies are only for this example.
+[This runnable harness](../examples/paired-otel.cjs) instruments a local arithmetic fixture with an in-memory OpenTelemetry JS exporter. It intentionally gets one answer wrong despite successful execution. No inference, network exporter, or production traffic. In your own harness, freeze case and repeat slots ahead of time and record each trace ID together with its independent assertion; do not match by export order.
 
 ```sh
+npm ci --ignore-scripts
 D=$(mktemp -d)
-npm install --ignore-scripts --prefix "$D" @opentelemetry/api@1.10.0 @opentelemetry/sdk-trace@3.1.2 @opentelemetry/otlp-transformer@0.302.0
-NODE_PATH="$D/node_modules" node examples/paired-otel.cjs "$D/exports"
+node examples/paired-otel.cjs "$D/exports"
 node review-cohort.cjs "$D/exports/A.json" "$D/exports/B.json" "$D/exports/plan.json" --junit
 # Deliberate exit 2. Do not commit these local exports.
 ```
+
+GitHub Actions now runs the JavaScript unit suite, CLI integration suite, the SDK example, and the real embedded dashboard in Chromium alongside the existing Go checks. Passing these checks verifies the release-review implementation, not external agent quality.

@@ -67,6 +67,17 @@ module.exports = async function cohortBrowser(page, base) {
   assert.doesNotMatch(json + await hub.innerText(), /OTLP-PRIVATE|00000000000000001|traceId/);
   assert.deepEqual(JSON.parse(json),report);
   assert.equal(await download("JUnit XML"), engine.junit(report));
+  // A valid but incomplete export is different from a malformed replacement.
+  const candidate = JSON.parse(data[1]);
+  const scope = candidate.resourceSpans[0].scopeSpans[0];
+  const missing = plan.cases[1].trials[2].b;
+  scope.spans = scope.spans.filter(span => span.traceId !== missing);
+  await change(1,JSON.stringify(candidate));
+  await click("本地验收");
+  await hub.getByText("需复核 · 1/4 项预警").waitFor();
+  const incomplete = JSON.parse(await download("下载摘要 JSON"));
+  assert.equal(incomplete.candidate.missing,1);
+  assert.ok(incomplete.cases[1].reasons.includes("missing"));
   await change(2,"OTLP-PRIVATE-missing");
   assert.equal(await hub.getByRole("button",{name:"下载摘要 JSON"}).count(),0);
   await click("本地验收");
@@ -75,5 +86,5 @@ module.exports = async function cohortBrowser(page, base) {
   assert.equal(await hub.getByRole("alert").count(),0);
   assert.deepEqual(outbound,[]);
   page.off("request",probe);
-  console.log("PASS: release review → shuffled OTLP, missed critical result, trace drill-down, offline inputs → CLI-identical JSON/JUnit, mobile and invalid input reset (no uploads)");
+  console.log("PASS: release review → shuffled OTLP, missed critical result, trace drill-down, offline inputs → CLI-identical JSON/JUnit, mobile, missing trace and invalid input reset (no uploads)");
 };
