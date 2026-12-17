@@ -11,18 +11,26 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 )
 
 type server struct {
-	cfg        *config
-	store      *store
-	blob       blobStore    // 附件字节存储（local 驱动）
-	rl         *rateLimiter // 登录/注册等敏感公开接口
-	pullRl     *rateLimiter // Agent 拉取任务，阈值宽松
-	agentRl    *rateLimiter // Agent 侧全部接口的 IP 级兜底限流（含无效令牌洪泛防护）
-	sessionKey string       // 会话签名密钥，持久化在 settings 表
-	broker     *sseBroker   // 管理端 SSE 实时事件分发；测试可为 nil
+	cfg                *config
+	store              *store
+	blob               blobStore    // 附件字节存储（local 驱动）
+	rl                 *rateLimiter // 登录/注册等敏感公开接口
+	pullRl             *rateLimiter // Agent 拉取任务，阈值宽松
+	agentRl            *rateLimiter // Agent 侧全部接口的 IP 级兜底限流（含无效令牌洪泛防护）
+	sessionKey         string       // 会话签名密钥，持久化在 settings 表
+	broker             *sseBroker   // 管理端 SSE 实时事件分发；测试可为 nil
+	startedAt          time.Time    // 进程启动时刻，供 /metrics 输出 uptime
+	staleTimeout       time.Duration
+	dispatchMu         sync.Mutex
+	blockedCircuitOpen atomic.Int64
+	blockedRateHour    atomic.Int64
+	blockedRateDay     atomic.Int64
 }
 
 // agentRLAllow 是 agentRl 的 nil 安全入口（测试可不装配）。
@@ -493,13 +501,19 @@ func (s *server) handleListAgents(w http.ResponseWriter, _ *http.Request) {
 	}
 	type view struct {
 		Agent
-		Online bool `json:"online"`
+		Online bool         `json:"online"`
+		Guard  *GuardStatus `json:"guard,omitempty"`
 	}
-	now := time.Now().Unix()
+	now := s.now().Unix()
 	timeout := int64(s.cfg.OnlineTimeout.Seconds())
+	staleSec := s.staleSec()
 	out := make([]view, 0, len(agents))
 	for _, a := range agents {
-		out = append(out, view{Agent: a, Online: now-a.LastSeen <= timeout})
+		v := view{Agent: a, Online: now-a.LastSeen <= timeout}
+		if g, _, gerr := s.store.evaluateAgentGuard(a.ID, a.Name, now, staleSec); gerr == nil {
+			v.Guard = g
+		}
+		out = append(out, v)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"agents":         out,

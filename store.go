@@ -27,7 +27,21 @@ type Agent struct {
 	LastSeen  int64  `json:"last_seen"`
 }
 
-type store struct{ db *sql.DB }
+type store struct {
+	db      *sql.DB
+	nowFunc func() time.Time // 测试可注入时钟；nil 时使用 time.Now
+}
+
+func (s *store) nowTime() time.Time {
+	if s != nil && s.nowFunc != nil {
+		return s.nowFunc()
+	}
+	return time.Now()
+}
+
+func (s *store) now() int64 {
+	return s.nowTime().Unix()
+}
 
 // ensureFilePerm 确保数据库文件以 0600 存在且权限收紧。库文件含会话签名
 // 密钥与口令哈希，0644 意味着同机其他用户可离线伪造管理员会话；默认 umask
@@ -127,6 +141,23 @@ CREATE TABLE IF NOT EXISTS task_assignments (
     result_at    INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_assign_agent ON task_assignments(agent_id, status);
+CREATE INDEX IF NOT EXISTS idx_assign_agent_created ON task_assignments(agent_id, created_at);
+-- 派发限流与失败熔断：agent_id = '' 存全局默认策略；非空存单 Agent 策略覆盖与熔断状态。
+-- 策略列为 NULL 表示继承全局默认；显式 0 表示不限制/禁用。
+CREATE TABLE IF NOT EXISTS agent_guards (
+    agent_id             TEXT PRIMARY KEY,
+    max_tasks_per_hour   INTEGER,
+    max_tasks_per_day    INTEGER,
+    failure_threshold    INTEGER,
+    cooldown_seconds     INTEGER,
+    consecutive_failures INTEGER NOT NULL DEFAULT 0,
+    circuit_state        TEXT NOT NULL DEFAULT 'closed',
+    opened_at            INTEGER,
+    last_failure_at      INTEGER,
+    last_failure_reason  TEXT NOT NULL DEFAULT '',
+    reset_at             INTEGER NOT NULL DEFAULT 0,
+    updated_at           INTEGER NOT NULL DEFAULT 0
+);
 -- 附件：输入件挂在任务上（assignment_id 为空），产出件挂在指派上。
 -- 字节不在数据库里，key 指向磁盘文件（见 blob.go）。
 CREATE TABLE IF NOT EXISTS task_attachments (
@@ -347,6 +378,41 @@ func (s *store) createAgent(name, hostname, osName, arch, ip, meta string) (*Age
 	return a, raw, tx.Commit()
 }
 
+// agentByID 按 ID 查找 Agent，不存在时返回 errAgentNotFound。
+func (s *store) agentByID(id string) (*Agent, error) {
+	row := s.db.QueryRow(
+		`SELECT id, name, hostname, os, arch, ip, meta, created_at, last_seen
+		 FROM agents WHERE id = ?`, id)
+	var a Agent
+	if err := row.Scan(&a.ID, &a.Name, &a.Hostname, &a.OS, &a.Arch, &a.IP, &a.Meta, &a.CreatedAt, &a.LastSeen); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, errAgentNotFound
+		}
+		return nil, err
+	}
+	return &a, nil
+}
+
+// agentByIDOrName 按 ID 优先、名称次之查找 Agent，不存在返回 errAgentNotFound。
+func (s *store) agentByIDOrName(key string) (*Agent, error) {
+	if a, err := s.agentByID(key); err == nil {
+		return a, nil
+	} else if !errors.Is(err, errAgentNotFound) {
+		return nil, err
+	}
+	row := s.db.QueryRow(
+		`SELECT id, name, hostname, os, arch, ip, meta, created_at, last_seen
+		 FROM agents WHERE name = ?`, key)
+	var a Agent
+	if err := row.Scan(&a.ID, &a.Name, &a.Hostname, &a.OS, &a.Arch, &a.IP, &a.Meta, &a.CreatedAt, &a.LastSeen); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, errAgentNotFound
+		}
+		return nil, err
+	}
+	return &a, nil
+}
+
 // agentByToken 按心跳令牌（哈希比对）查找 Agent。
 func (s *store) agentByToken(token string) (*Agent, error) {
 	row := s.db.QueryRow(
@@ -409,6 +475,9 @@ func (s *store) decommissionAgent(id string) error {
 		return err
 	}
 	if _, err := tx.Exec(`DELETE FROM decommissioned_tokens WHERE deleted_at < ?`, now-30*86400); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM agent_guards WHERE agent_id = ?`, id); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(`DELETE FROM agents WHERE id = ?`, id); err != nil {
@@ -488,7 +557,8 @@ func (s *store) agentsExist(ids []string) (bool, error) {
 
 // createTask 在一个事务里创建任务及其全部首轮指派（seq=1，指令快照=任务正文）。
 func (s *store) createTask(title, content string, agentIDs []string) (*Task, error) {
-	t := &Task{ID: "tsk_" + randHex(8), Title: title, Content: content, CreatedAt: time.Now().Unix()}
+	now := s.now()
+	t := &Task{ID: "tsk_" + randHex(8), Title: title, Content: content, CreatedAt: now}
 	tx, err := s.db.Begin()
 	if err != nil {
 		return nil, err
@@ -498,7 +568,6 @@ func (s *store) createTask(title, content string, agentIDs []string) (*Task, err
 		t.ID, t.Title, t.Content, t.CreatedAt); err != nil {
 		return nil, err
 	}
-	now := time.Now().Unix()
 	for _, aid := range agentIDs {
 		if _, err := tx.Exec(
 			`INSERT INTO task_assignments (id, task_id, agent_id, seq, content, status, created_at) VALUES (?,?,?,1,?,'pending',?)`,
@@ -507,6 +576,26 @@ func (s *store) createTask(title, content string, agentIDs []string) (*Task, err
 		}
 	}
 	return t, tx.Commit()
+}
+
+// activeTaskAgentIDs 返回任务当前仍存在的去重 Agent ID 列表（供追加轮次前做保护校验）。
+func (s *store) activeTaskAgentIDs(taskID string) ([]string, error) {
+	rows, err := s.db.Query(
+		`SELECT DISTINCT a.agent_id FROM task_assignments a JOIN agents g ON g.id = a.agent_id
+		 WHERE a.task_id = ? ORDER BY a.agent_id`, taskID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
 }
 
 var errTaskCanceled = errors.New("任务已取消，不能继续追加")
@@ -558,7 +647,7 @@ func (s *store) createFollowup(taskID, content string, agentIDs []string) (int, 
 	if len(agentIDs) == 0 {
 		return 0, errAgentNotFound
 	}
-	now := time.Now().Unix()
+	now := s.now()
 	for _, aid := range agentIDs {
 		if _, err := tx.Exec(
 			`INSERT INTO task_assignments (id, task_id, agent_id, seq, content, status, created_at) VALUES (?,?,?,?,?,'pending',?)`,
@@ -759,7 +848,7 @@ func (s *store) pullAssignments(agentID string, limit int) ([]pulledTask, error)
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	now := time.Now().Unix()
+	now := s.now()
 	for _, p := range out {
 		if _, err := tx.Exec(
 			`UPDATE task_assignments SET status = 'delivered', delivered_at = ? WHERE id = ? AND status = 'pending'`,
@@ -775,7 +864,7 @@ func (s *store) writeResult(assignmentID, agentID, status, result string) error 
 	res, err := s.db.Exec(
 		`UPDATE task_assignments SET status = ?, result = ?, result_at = ?
 		 WHERE id = ? AND agent_id = ? AND status = 'delivered'`,
-		status, result, time.Now().Unix(), assignmentID, agentID)
+		status, result, s.now(), assignmentID, agentID)
 	if err != nil {
 		return err
 	}

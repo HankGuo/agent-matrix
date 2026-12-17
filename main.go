@@ -55,6 +55,7 @@ func main() {
 		agentRl:    newRateLimiter(600, time.Minute), // Agent 侧 IP 兜底：单 IP 挂满一个机群也够用
 		sessionKey: sessionKey,
 		broker:     newSSEBroker(),
+		startedAt:  time.Now(),
 	}
 
 	httpSrv := &http.Server{
@@ -93,6 +94,8 @@ func (s *server) routes() http.Handler {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.handleHealthz)
+	mux.HandleFunc("GET /.well-known/agent.json", s.handleAgentCard)
+	mux.HandleFunc("GET /metrics", s.handleMetrics)
 	mux.HandleFunc("GET /setup.sh", s.handleSetupScript)
 	mux.HandleFunc("POST /api/register", s.handleRegister)
 	mux.HandleFunc("POST /api/heartbeat", s.handleHeartbeat)
@@ -103,6 +106,11 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("POST /api/logout", s.handleLogout)
 	mux.HandleFunc("GET /api/agents", s.requireAdmin(s.handleListAgents))
 	mux.HandleFunc("DELETE /api/agents/{id}", s.requireAdmin(s.handleDeleteAgent))
+	mux.HandleFunc("GET /api/guard/default", s.requireAdmin(s.handleGetDefaultGuard))
+	mux.HandleFunc("PUT /api/guard/default", s.requireAdmin(s.handleUpdateDefaultGuard))
+	mux.HandleFunc("GET /api/agents/{id}/guard", s.requireAdmin(s.handleGetAgentGuard))
+	mux.HandleFunc("PUT /api/agents/{id}/guard", s.requireAdmin(s.handleUpdateAgentGuard))
+	mux.HandleFunc("POST /api/agents/{id}/guard/reset", s.requireAdmin(s.handleResetAgentGuard))
 	mux.HandleFunc("POST /api/enrollments", s.requireAdmin(s.handleCreateEnrollment))
 	mux.HandleFunc("GET /api/settings", s.requireAdmin(s.handleGetSettings))
 	mux.HandleFunc("POST /api/settings", s.requireAdmin(s.handleUpdateSettings))

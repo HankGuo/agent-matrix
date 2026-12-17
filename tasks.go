@@ -203,8 +203,12 @@ func (s *server) handleWriteResult(w http.ResponseWriter, r *http.Request) {
 	err := s.store.writeResult(id, a.ID, req.Status, req.Result)
 	switch {
 	case err == nil:
+		if gerr := s.store.recordAgentTaskOutcome(a.ID, req.Status == AsDone, req.Result, s.staleSec()); gerr != nil {
+			log.Printf("更新 Agent 保护状态失败 (%s): %v", a.ID, gerr)
+		}
 		log.Printf("任务结果已回写: 指派 %s 状态 %s (%s)", id, req.Status, a.ID)
 		s.publish("tasks")
+		s.publish("agents")
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	case errors.Is(err, errAssignNotFound):
 		writeError(w, http.StatusNotFound, "指派不存在")
@@ -289,7 +293,23 @@ func (s *server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "包含不存在的 Agent")
 		return
 	}
+	s.dispatchMu.Lock()
+	block, err := s.checkAndPrepareDispatch(ids)
+	if err != nil {
+		s.dispatchMu.Unlock()
+		cleanupFiles()
+		log.Printf("校验派发保护失败: %v", err)
+		writeError(w, http.StatusInternalServerError, "内部错误")
+		return
+	}
+	if block != nil {
+		s.dispatchMu.Unlock()
+		cleanupFiles()
+		writeDispatchBlocked(w, block)
+		return
+	}
 	t, err := s.store.createTask(title, content, ids)
+	s.dispatchMu.Unlock()
 	if err != nil {
 		cleanupFiles()
 		log.Printf("创建任务失败: %v", err)
@@ -495,7 +515,51 @@ func (s *server) handleCreateFollowup(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	s.dispatchMu.Lock()
+	task, err := s.store.taskByID(id)
+	if errors.Is(err, errTaskNotFound) {
+		s.dispatchMu.Unlock()
+		writeError(w, http.StatusNotFound, "任务不存在")
+		return
+	}
+	if err != nil {
+		s.dispatchMu.Unlock()
+		writeError(w, http.StatusInternalServerError, "内部错误")
+		return
+	}
+	if task.CanceledAt != nil {
+		s.dispatchMu.Unlock()
+		writeError(w, http.StatusConflict, errTaskCanceled.Error())
+		return
+	}
+	targetIDs := ids
+	if len(targetIDs) == 0 {
+		targetIDs, err = s.store.activeTaskAgentIDs(id)
+		if err != nil {
+			s.dispatchMu.Unlock()
+			writeError(w, http.StatusInternalServerError, "内部错误")
+			return
+		}
+		if len(targetIDs) == 0 {
+			s.dispatchMu.Unlock()
+			writeError(w, http.StatusConflict, "该任务的 Agent 都已删除，无可追加对象")
+			return
+		}
+	}
+	block, err := s.checkAndPrepareDispatch(targetIDs)
+	if err != nil {
+		s.dispatchMu.Unlock()
+		log.Printf("校验追加派发保护失败: %v", err)
+		writeError(w, http.StatusInternalServerError, "内部错误")
+		return
+	}
+	if block != nil {
+		s.dispatchMu.Unlock()
+		writeDispatchBlocked(w, block)
+		return
+	}
 	seq, err := s.store.createFollowup(id, content, ids)
+	s.dispatchMu.Unlock()
 	switch {
 	case err == nil:
 		log.Printf("任务 %s 追加第 %d 轮，指派给 %d 个 Agent", id, seq, len(ids))

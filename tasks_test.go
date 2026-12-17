@@ -31,6 +31,7 @@ func newTestServer(t *testing.T) (*server, *httptest.Server) {
 		rl:         newRateLimiter(1000, time.Minute),
 		pullRl:     newRateLimiter(1000, time.Minute),
 		sessionKey: "test-session-key",
+		startedAt:  time.Now(),
 	}
 	srv := httptest.NewServer(s.routes())
 	t.Cleanup(srv.Close)

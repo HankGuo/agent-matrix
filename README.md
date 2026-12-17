@@ -11,7 +11,7 @@
 [对比指南与离线命令](docs/run-diff.md) · [English](README.en.md)
 
 ```bash
-git clone --branch release-readiness/2026-12-15 https://github.com/HankGuo/agent-matrix.git
+git clone --branch main https://github.com/HankGuo/agent-matrix.git
 cd agent-matrix
 go build -o agent-matrix .
 AGENT_MATRIX_ADDR=127.0.0.1:26817 ./agent-matrix
@@ -360,7 +360,14 @@ WebUI 生成的指令长这样（真实输出，一字未改）。复制后原�
 - **落盘**：实例目录的 `config`（600）写入 `AM_URL` / `AM_HB_TOKEN` / `AM_INSTANCE` / `AM_RUN_TASK`。默认实例目录是 `~/.agent-matrix`；指定 `AM_INSTANCE=<名字>` 后用 `~/.agent-matrix-<名字>`——同一台机器可接入多个身份，配置、会话存档、任务文件、定时任务按实例彻底隔离
 - **执行器命令**：按探测结果生成 `openclaw-round.sh` 或 `hermes-round.sh` 包装脚本（会话绑定细节见上文「多轮与会话绑定」），执行命令固化在 config 的 `AM_RUN_TASK` 字段
 - **写执行脚本**：`heartbeat.sh`（心跳：携带 `meta.json` 画像上报、接收服务端下发的轮询间隔并机械跟进、410 自卸载）、`task-runner.sh`（拉任务 → 执行 → 机械回写，目录锁防重入、窄 PATH 补全、结果截尾 30KB）、`install-scheduler.sh`（按给定间隔重装本实例定时任务）；脚本自定位所在实例目录，目录叫什么都能正确工作
-- **安装定时任务**：初始间隔 60s（可用 `AM_INTERVAL` 指定）；macOS → launchd 两个 plist（秒级 `StartInterval`）；Linux → cron 两行（分钟粒度，亚分钟向下取整）或 systemd --user 两对 service+timer（秒级）；单元名与 cron 清理都按实例后缀区分，互不影响；都不识别则打印手动安装说明。之后每次心跳响应携带服务端「设置」里的全局 `poll_interval`，与本机不一致即自动重装跟进，**调频率不需要重新接入、不需要给 Agent 发任何提示词**
+- **安装定时任务**：初始间隔 60s（可用 `AM_INTERVAL` 指定）；macOS → launchd 两个 plist（秒级 `StartInterval`）；Linux → cron 两行（分钟粒度，亚分钟向下取整）或 systemd --user 两对 service+timer（秒级）；单元名与 cron 清理都按实例后缀区分，互不影响；若均未检测到（如 Docker / 无 cron 容器），自动生成零依赖 POSIX 循环脚本 `$DIR/cron-daemon.sh`（PID 文件防重复、`start`/`stop`/`status`、信号优雅清理子循环、动态读取 `poll-interval`）。之后每次心跳响应携带服务端「设置」里的全局 `poll_interval`，与本机不一致即自动重装跟进，**调频率不需要重新接入、不需要给 Agent 发任何提示词**
+
+> ⚠️ **容器部署提醒**：在没有 `cron` / `systemd` / `launchd` 的容器环境中，**严禁将 OpenClaw 或其他 LLM 定时任务接入来驱动 `heartbeat.sh` / `task-runner.sh`**——这会导致 Agent 每分钟触发一次 LLM 对话，空闲时也会持续消耗大量 token。请使用 `setup.sh` 自动生成的纯 POSIX `/bin/sh` 守护脚本（零外部依赖、零 LLM 调用）：
+> ```sh
+> nohup sh ~/.agent-matrix/cron-daemon.sh start >/dev/null 2>&1 &
+> sh ~/.agent-matrix/cron-daemon.sh status
+> sh ~/.agent-matrix/cron-daemon.sh stop
+> ```
 - **自检**：真实跑一次心跳、一次任务拉取，并用 `env -i` 窄环境模拟调度器跑 runner，最后输出 `AM_SETUP_DONE name=… sched=…`
 
 ---
@@ -408,6 +415,11 @@ git pull && go build -o agent-matrix . && systemctl restart agent-matrix   # 或
 | `POST` | `/api/tasks/{id}/delete` | 会话 Cookie | 删除任务（级联删除指派、结果与全部附件文件，不可恢复） |
 | `GET` | `/api/attachments/{id}` | 会话 Cookie | 预览 / 下载附件（白名单类型 inline，其余强制下载；`?download=1` 强制下载） |
 | `POST` | `/api/assignments/{id}/requeue` | 会话 Cookie | 把疑似卡住的 delivered 指派重置回 pending |
+| `GET` / `PUT` | `/api/agents/{id}/guard` | 会话 Cookie | 读取 / 更新指定 Agent（支持 ID 或名称）的派发限流与失败熔断策略 |
+| `POST` | `/api/agents/{id}/guard/reset` | 会话 Cookie | 手动复位指定 Agent 的熔断器并清零连续失败计数 |
+| `GET` / `PUT` | `/api/guard/default` | 会话 Cookie | 读取 / 更新全局默认派发限流与熔断策略 |
+| `GET` | `/.well-known/agent.json` | 无 | 标准 A2A Agent Card（不含密钥、提示词或敏感信息） |
+| `GET` | `/metrics` | 无 | Prometheus 文本指标（对齐 OpenTelemetry GenAI 语义约定） |
 | `GET` | `/healthz` | 无 | 健康检查 |
 
 ---
