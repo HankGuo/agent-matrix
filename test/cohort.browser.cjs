@@ -101,7 +101,7 @@ module.exports = async function cohortBrowser(page, base) {
     await click("验证锁定证据");
     return gate.review(files,pin);
   };
-  for (const [status, options] of [["PASS",{}],["REGRESSION",{regression:true}],["INCONCLUSIVE",{omit:true}]]) {
+  for (const [status, options] of [["PASS",{openInference:true}],["REGRESSION",{regression:true,openInference:true}],["INCONCLUSIVE",{omit:true}]]) {
     const expected = await load(options);
     await locked.getByText("锁定门禁 · " + status, {exact:true}).waitFor();
     const raw = await download("下载锁定门禁报告");

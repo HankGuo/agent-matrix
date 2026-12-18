@@ -10,6 +10,12 @@ const RunEngine = (() => {
     "execute_tool", "retrieval", "embeddings", "create_agent",
   ]);
   const models = new Set(["chat", "generate_content", "text_completion"]);
+  // OpenInference is an alternate LLM semantic convention on the same OTLP spans.
+  const nativeOp = "gen_ai.operation.name";
+  const nativeInput = "gen_ai.usage.input_tokens", nativeOutput = "gen_ai.usage.output_tokens";
+  const inferenceKind = "openinference.span.kind";
+  const inferenceInput = "llm.token_count.prompt", inferenceOutput = "llm.token_count.completion";
+  const relevant = new Set([nativeOp, nativeInput, nativeOutput, inferenceKind, inferenceInput, inferenceOutput]);
   function check(ok, code = "format") {
     if (!ok) throw new Error(code);
   }
@@ -32,17 +38,27 @@ const RunEngine = (() => {
     const values = new Map();
     check(span.attributes === undefined || Array.isArray(span.attributes));
     for (const a of span.attributes || []) {
-      if (["gen_ai.operation.name", "gen_ai.usage.input_tokens", "gen_ai.usage.output_tokens"].includes(a?.key)) {
+      if (relevant.has(a?.key)) {
         check(!values.has(a.key));
         values.set(a.key, a.value);
       }
     }
-    const name = values.get("gen_ai.operation.name")?.stringValue;
-    const op = operations.has(name) ? name : "other";
-    // Never sum agent/workflow wrapper counters into model token totals.
-    const get = key => models.has(op) && values.has(key)
-      ? whole(values.get(key)?.intValue, 1e10) : null;
-    return { op, input: get("gen_ai.usage.input_tokens"), output: get("gen_ai.usage.output_tokens") };
+    const name = values.get(nativeOp)?.stringValue;
+    const isInference = values.get(inferenceKind)?.stringValue === "LLM";
+    const nativeModel = models.has(name);
+    // A known native non-model operation is not interchangeable with an LLM call.
+    check(!isInference || !operations.has(name) || nativeModel);
+    const op = operations.has(name) ? name : isInference ? "generate_content" : "other";
+    // Do not count token-like attributes on a workflow wrapper; detail/total
+    // counters are not additional tokens. Dual-labelled spans are counted once.
+    const get = key => values.has(key) ? whole(values.get(key)?.intValue, 1e10) : null;
+    function pick(native, inference) {
+      const a = nativeModel ? get(native) : null;
+      const b = isInference ? get(inference) : null;
+      check(a == null || b == null || a === b);
+      return a ?? b;
+    }
+    return { op, input: pick(nativeInput, inferenceInput), output: pick(nativeOutput, inferenceOutput) };
   }
 
   function otlp(records, index) {

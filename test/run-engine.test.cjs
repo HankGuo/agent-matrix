@@ -130,3 +130,23 @@ test("CLI: clean, review, multi-trace, invalid and no raw values on stderr", t =
   assert.doesNotMatch(bad.stderr, /PRIVATE/);
   assert.equal(bad.stdout, "");
 });
+
+test("OpenInference alias on the same span is counted once, not as a duplicate call", () => {
+  const {sample} = require("../web/cohort.js");
+  const engine = require("../web/run-engine.js");
+  const [raw] = sample(), exportValue = JSON.parse(raw);
+  const spans = exportValue.resourceSpans[0].scopeSpans[0].spans;
+  const model = spans.find(s => s.attributes.some(a => a.value.stringValue === "chat"));
+  const original = engine.parse(raw)[0];
+  model.attributes.push(
+    {key:"openinference.span.kind", value:{stringValue:"LLM"}},
+    {key:"llm.token_count.prompt", value:{intValue:"380"}},
+    {key:"llm.token_count.completion", value:{intValue:"50"}},
+    {key:"llm.token_count.total", value:{intValue:"430"}},
+  );
+  const dual = engine.parse(JSON.stringify(exportValue))[0];
+  assert.equal(dual.calls, original.calls);
+  assert.equal(dual.tokens, original.tokens);
+  model.attributes.find(a=>a.key==="gen_ai.operation.name").value.stringValue = "execute_tool";
+  assert.throws(() => engine.parse(JSON.stringify(exportValue)));
+});

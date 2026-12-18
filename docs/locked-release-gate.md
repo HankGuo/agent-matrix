@@ -25,6 +25,12 @@ observations: {schema:"agent-matrix.observations.v1", side:"baseline" | "candida
 
 The exact allowed case ID alphabet is ASCII letters, digits, dot, underscore, hyphen (first character alphanumeric; max 64). Observations are matched by case/repeat, not arrival order. `passed:null` or a missing slot is inconclusive. `minModelCalls` is checked per trial on both sides, against recognized GenAI operation names. Use zero only when the gate needn't require a generation span. When any generation is observed, missing or asymmetric token accounting still requires further evidence. SHA-256 values are lowercase hex. An entirely malformed/empty/unusable side is inconclusive, not evidence that no traces regressed.
 
+### OpenInference OTLP compatibility
+
+A candidate may switch from OpenTelemetry GenAI attributes to [OpenInference LLM attributes](https://github.com/Arize-ai/openinference/blob/c697ce9223a63e5d92fed13406eba74f5936b0b2/spec/spans/llm.md) without manually rewriting the original export. An OpenInference span must explicitly declare `openinference.span.kind=LLM`; paired `llm.token_count.prompt` and `llm.token_count.completion` are recognized. If both conventions label one span, shared counters must agree and the call is counted **once**. Missing totals are not estimated: detail counters and `llm.token_count.total` are not summed or used to fill missing input/output. A contradiction within the same span is unusable evidence.
+
+Before switching exporters, check that each side traces the same operation boundary and token population (e.g. no parallel double instrumentation and no cost/usage assumption across providers). This parser cannot detect two different span IDs representing the same real call or infer what a producer chose not to capture. Only LLM call and token compatibility are claimed; independent assertions and trusted suite pins still come from the evaluation workflow.
+
 | Status | Exit | Meaning |
 |---|---:|---|
 | PASS | 0 | Bound, complete evidence and no observed policy breaches. Not a future-performance guarantee. |

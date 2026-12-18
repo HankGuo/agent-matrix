@@ -51,3 +51,7 @@ The browser test uses the real Go binary, temporary SQLite, a synthetic inert ag
 - [OTLP](https://opentelemetry.io/docs/specs/otlp/) and the [GenAI registry](https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/registry/attributes/gen-ai.md) define the wire shape and attribute names. These conventions evolve. Run Diff deliberately supports a subset.
 - [Langfuse's comparison workflow](https://github.com/langfuse/langfuse-docs/blob/main/content/resources/engineering/golden-dataset-evaluation.mdx), [Hugging Face's trace viewer](https://huggingface.co/docs/hub/agent-traces) and [telemetry.dev on Product Hunt](https://www.producthunt.com/products/telemetry-dev) illustrate adjacent products. Here the narrower tradeoff is a private, no-upload diff instead of a hosted transcript viewer.
 - [TraceElephant](https://arxiv.org/abs/2604.22708) studies failure attribution using full execution evidence. This tool intentionally lacks many of those signals, so it never labels the first error as the cause.
+
+### OpenInference inputs
+
+OTLP may use the OpenInference LLM convention. See [the compatibility rules](locked-release-gate.md#openinference-otlp-compatibility) for model counters, precedence and limitations.

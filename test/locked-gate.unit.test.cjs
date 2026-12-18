@@ -70,3 +70,15 @@ test("duplicate slot and undeclared slot are not silently ignored", async () => 
   files[4] = encode(observation);
   assert.deepEqual((await gate.review(files,pin)).issues, ["evidence-unexpected-slot"]);
 });
+
+test("OpenInference candidate LLM spans are comparable to native GenAI without relaxing coverage", async () => {
+  const native = await decide({});
+  const mixed = await decide({openInference:true});
+  assert.equal(mixed.status, "PASS");
+  assert.deepEqual(mixed.comparison, native.comparison);
+});
+test("disagreement within a dual-labelled span is inconclusive rather than guessed", async () => {
+  const conflict = await decide({openInference:true,dualConflict:true});
+  assert.equal(conflict.status, "INCONCLUSIVE");
+  assert.deepEqual(conflict.issues, ["otlp-unusable"]);
+});

@@ -9,7 +9,10 @@ const {fixture} = require("./locked-fixture.cjs");
 const cli = path.join(__dirname, "../review-cohort.cjs");
 
 for (const [expected, code, options] of [
-  ["PASS", 0, {}], ["REGRESSION", 2, {regression:true}], ["INCONCLUSIVE", 3, {omit:true}],
+  ["PASS", 0, {openInference:true}],
+  ["REGRESSION", 2, {regression:true}],
+  ["INCONCLUSIVE", 3, {omit:true}],
+  ["INCONCLUSIVE", 3, {openInference:true,dualConflict:true}],
 ]) {
   test("transaction-free CLI emits " + expected + " with exit " + code, t => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), "locked-gate-"));
