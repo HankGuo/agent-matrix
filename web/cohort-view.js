@@ -6,6 +6,17 @@ const CohortView = {
     return {
       sources: [null, null, null], input: null, rules: {}, worker: null, message: "",
       focus: 0, onlyAlerts: false, pair: null,
+      gateFiles: [null,null,null,null,null], gatePin: "", gateWorker: null, gateResult: null, gateError: "",
+      gateNames: ["套件锁", "基线 OTLP 原件", "基线观察清单", "候选 OTLP 原件", "候选观察清单"],
+      gateReasons: {
+        "suite-pin":"缺独立校验值", "suite-digest":"套件锁字节不吻合", "suite-format":"套件锁格式无效",
+        "same-version":"两侧版本和配置相同", "suite-policy":"政策门槛格式无效", "evidence-format":"观察清单格式无效",
+        "evidence-binding":"清单未绑定到本次比较", "evidence-unexpected-slot":"重复或未计划的试验",
+        "export-digest":"OTLP 原件与观察清单不符", "otlp-unusable":"OTLP 不可用或链路重复",
+        "unassigned-trace":"存在未登记链路", "incomplete-observations":"观察数据不完整",
+        "required-model-spans-missing":"必需的模型调用未被观测", "demo":"演示不可放行",
+        "input-limit":"文件缺失或超出上限", "input-unavailable":"无法验证文件",
+      },
       names: ["基线 OTLP", "候选 OTLP", "配对与验收 JSON"],
       reasons: { missing:"缺记录", unscored:"无验收", partial:"断链", critical:"关键任务失败", lost:"由过转错",
         floor:"低于及格线", errors:"错误增多", wall:"P95 超限", tokens:"Token 超限", coverage:"Token 不可比" },
@@ -37,7 +48,40 @@ const CohortView = {
       this.invalidate();
       this.sources[i] = file;
     },
-    reset() { this.invalidate(); this.sources = [null,null,null]; },
+    reset() {
+      this.invalidate();
+      this.sources = [null,null,null];
+      this.invalidateGate();
+      this.gateFiles = [null,null,null,null,null];
+      this.gatePin = "";
+    },
+    invalidateGate() {
+      this.gateWorker?.terminate();
+      this.gateWorker = this.gateResult = null;
+      this.gateError = "";
+    },
+    chooseGate(i, el) {
+      const file = el.files[0];
+      el.value = "";
+      if (!file) return;
+      this.invalidateGate();
+      this.gateFiles[i] = file;
+    },
+    async verifyGate() {
+      this.invalidateGate();
+      const finish = ({locked, error}) => {
+        this.gateWorker?.terminate();
+        this.gateWorker = null;
+        this.gateResult = locked || null;
+        this.gateError = error ? "本地验证不可用；请使用本机或受信任 HTTPS 下的新版浏览器，或运行 CLI。" : "";
+      };
+      try {
+        const worker = this.gateWorker = Vue.markRaw(new Worker("/cohort-worker.js"));
+        worker.onmessage = e => { if (worker === this.gateWorker) finish(e.data); };
+        worker.onerror = () => { if (worker === this.gateWorker) finish({error:"worker"}); };
+        worker.postMessage({mode:"locked", pin:this.gatePin, files:Vue.toRaw(this.gateFiles)});
+      } catch { finish({error:"worker"}); }
+    },
     invalidate() {
       this.worker?.terminate();
       this.worker = this.input = this.pair = null;

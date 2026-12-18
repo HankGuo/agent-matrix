@@ -1,5 +1,7 @@
 # Agent Matrix
 
+**Release gate:** [pin a suite and verify both revisions](docs/locked-release-gate.md) in the offline browser, CLI or GitHub Action. Collect real evaluation evidence in shadow mode before enforcing.
+
 **Faster, but wrong on a critical task?**
 
 [Release Review](docs/cohort.md) checks paired OTLP batches against your external outcomes. Catch pass-to-fail cases, inspect inconsistent repeats, drill down into their traces and export JUnit without uploading prompts. In the console, choose **运行对比 → 批量验收** or try `node review-cohort.cjs --demo` with Node 22+. Exit 2 is intentional: a critical regression survives an improved aggregate score. Bring your own acceptance tests; this does not judge answers.

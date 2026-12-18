@@ -1,5 +1,7 @@
 # Release review / 多次运行验收
 
+For protected releases, use the [locked release gate](locked-release-gate.md) with a suite digest from an independent trusted source. This page describes exploratory cohort review.
+
 **先看结果有没有退步，再看快了多少。** 这里是一台本地审阅器，不运行 Agent、不读取模型回答，也不推断交付质量。验收来自你已有的单元测试、业务规则或人工复核。没有验收数据时用[单次对比](run-diff.md)。
 
 ## 亲手复现

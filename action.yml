@@ -1,0 +1,48 @@
+name: Agent Matrix locked release gate
+description: Compare two independently graded OpenTelemetry cohorts against a pinned suite
+inputs:
+  suite-sha256:
+    description: Expected exact suite digest from a protected source
+    required: true
+  suite:
+    description: Path to suite lock JSON
+    required: true
+  baseline-otlp:
+    description: Path to baseline OTLP JSON or JSONL
+    required: true
+  baseline-observations:
+    description: Path to baseline observations JSON
+    required: true
+  candidate-otlp:
+    description: Path to candidate OTLP JSON or JSONL
+    required: true
+  candidate-observations:
+    description: Path to candidate observations JSON
+    required: true
+  enforce:
+    description: Fail the step on non-PASS results; default false is shadow mode
+    default: 'false'
+outputs:
+  status:
+    description: PASS, REGRESSION, or INCONCLUSIVE
+    value: ${{ steps.gate.outputs.status }}
+  report:
+    description: Path to the redacted JSON report in runner temp
+    value: ${{ steps.gate.outputs.report }}
+runs:
+  using: composite
+  steps:
+    - id: gate
+      shell: bash
+      env:
+        MATRIX_PIN: ${{ inputs.suite-sha256 }}
+        MATRIX_SUITE: ${{ inputs.suite }}
+        MATRIX_BASELINE_OTLP: ${{ inputs.baseline-otlp }}
+        MATRIX_BASELINE_OBSERVATIONS: ${{ inputs.baseline-observations }}
+        MATRIX_CANDIDATE_OTLP: ${{ inputs.candidate-otlp }}
+        MATRIX_CANDIDATE_OBSERVATIONS: ${{ inputs.candidate-observations }}
+        MATRIX_ENFORCE: ${{ inputs.enforce }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/github-release-gate.sh"
+branding:
+  icon: check-circle
+  color: blue

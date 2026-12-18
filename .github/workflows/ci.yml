@@ -76,3 +76,29 @@ jobs:
 
       - name: Run release review through the embedded dashboard in Chromium
         run: npm run test:browser
+
+      - name: Prepare locked demo from OpenTelemetry SDK
+        id: locked-fixture
+        run: |
+          set -euo pipefail
+          node examples/paired-otel.cjs --locked-demo "$RUNNER_TEMP/matrix-locked"
+          echo "pin=$(cat "$RUNNER_TEMP/matrix-locked/suite.sha256")" >> "$GITHUB_OUTPUT"
+
+      - name: Run composite gate in shadow mode
+        id: locked-demo
+        uses: ./
+        with:
+          suite-sha256: ${{ steps.locked-fixture.outputs.pin }}
+          suite: ${{ runner.temp }}/matrix-locked/suite.json
+          baseline-otlp: ${{ runner.temp }}/matrix-locked/A.json
+          baseline-observations: ${{ runner.temp }}/matrix-locked/A.observations.json
+          candidate-otlp: ${{ runner.temp }}/matrix-locked/B.json
+          candidate-observations: ${{ runner.temp }}/matrix-locked/B.observations.json
+
+      - name: Confirm SDK demo cannot pass
+        env:
+          MATRIX_STATUS: ${{ steps.locked-demo.outputs.status }}
+          MATRIX_REPORT: ${{ steps.locked-demo.outputs.report }}
+        run: |
+          test "$MATRIX_STATUS" = INCONCLUSIVE
+          node -e 'const d=JSON.parse(require("node:fs").readFileSync(process.env.MATRIX_REPORT)); if (!d.issues.includes("demo") || !d.comparison.cases[0].reasons.includes("critical")) process.exit(1)'

@@ -4,7 +4,8 @@
 const fs = require("node:fs");
 const {maxBytes} = require("./web/run-engine.js");
 const review = require("./web/cohort.js");
-function read(path, max) {
+const gate = require("./web/release-gate.js");
+function readBytes(path, max) {
   const fd = fs.openSync(path, "r");
   try {
     const stat = fs.fstatSync(fd);
@@ -15,10 +16,23 @@ function read(path, max) {
       if (!length) throw new Error("input");
       pos += length;
     }
-    return new TextDecoder("utf-8", {fatal:true}).decode(raw);
+    return raw;
   } finally { fs.closeSync(fd); }
 }
-function main(args) {
+function read(path, max) {
+  return new TextDecoder("utf-8", {fatal:true}).decode(readBytes(path, max));
+}
+async function main(args) {
+  if (args[0] === "--locked") {
+    if (args.length !== 7) throw new Error("usage");
+    let files;
+    try { files = args.slice(2).map((file, i) => readBytes(file, gate.limits[i])); }
+    catch { files = null; } // Still emit a stable, redacted INCONCLUSIVE report.
+    const report = await gate.review(files, args[1]);
+    process.stdout.write(JSON.stringify(report) + "\n");
+    process.exitCode = { PASS: 0, REGRESSION: 2, INCONCLUSIVE: 3 }[report.status];
+    return;
+  }
   let files;
   const xml = args.at(-1) === "--junit";
   if (xml) args.pop();
@@ -29,9 +43,9 @@ function main(args) {
   process.stdout.write(xml ? review.junit(report) : JSON.stringify(report) + "\n");
   if (report.decision !== "within_observed_limits" || report.synthetic) process.exitCode = 2;
 }
-try { main(process.argv.slice(2)); } catch (err) {
+main(process.argv.slice(2)).catch(err => {
   const codes = ["plan","limit","otlp","reuse","cycle","duplicate","time"];
   console.error("Invalid release inputs: " + (codes.includes(err.message) ? err.message : "format"));
-  console.error("node review-cohort.cjs BASE.json CANDIDATE.json PLAN.json [--junit]\nOr: node review-cohort.cjs --demo [--junit]");
+  console.error("node review-cohort.cjs BASE.json CANDIDATE.json PLAN.json [--junit]\nOr: node review-cohort.cjs --demo [--junit]\nOr: node review-cohort.cjs --locked EXPECTED_SHA256 SUITE A_OTLP A_OBSERVATIONS B_OTLP B_OBSERVATIONS");
   process.exitCode = 1;
-}
+});

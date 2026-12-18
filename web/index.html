@@ -557,6 +557,29 @@
         <p>顺序可变，不按时间或名字猜测对应关系。丢失、未评分、断链、计划外记录不能静默通过。应用不会执行测试、校验人工标签或上传输入；本页关闭即清空。请妥善保管包含标识的输入文件。</p>
       </details>
     </article>
+    <details class="panel cg-help" aria-label="锁定证据门禁">
+      <summary>锁定证据门禁 · 与 CLI 同一判定</summary>
+      <p>先从独立受信来源取得套件 SHA-256，再选入两份 OTLP 和对应观察清单。校验值绑定文件字节，不证明测试者身份。</p>
+      <label>锁定套件 SHA-256
+        <input v-model.trim="gatePin" @input="invalidateGate" maxlength="64" autocomplete="off" spellcheck="false">
+      </label>
+      <div class="cg-files">
+        <label v-for="(title,i) in gateNames" :key="title" class="rl-pick">
+          <small>{{ title }}</small>
+          <strong>{{ gateFiles[i] ? '已选 · ' + display(gateFiles[i].size,' B') : '选择文件 +' }}</strong>
+          <input class="sr-only" type="file" :aria-label="title" accept=".json,.jsonl" @change="chooseGate(i,$event.target)">
+        </label>
+      </div>
+      <button class="btn primary sm" :disabled="!gateFiles.every(Boolean) || !gatePin || !!gateWorker" @click="verifyGate">验证锁定证据</button>
+      <p role="status" v-if="gateWorker">正在核验文件与套件锁…</p>
+      <p role="alert" class="rl-warning" v-if="gateError">{{ gateError }}</p>
+      <template v-if="gateResult">
+        <h2 role="status" :class="gateResult.status === 'PASS' ? 'rl-ok' : 'rl-alert'">锁定门禁 · {{ gateResult.status }}</h2>
+        <p v-if="gateResult.issues.length">{{ gateResult.issues.map(code => gateReasons[code] || code).join(' · ') }}</p>
+        <p v-if="gateResult.comparison">{{ gateResult.comparison.paired }} 对运行 · {{ gateResult.comparison.flagged }} 项预警</p>
+        <button class="btn text sm" @click="save(JSON.stringify(gateResult, null, 2), 'locked-review.json')">下载锁定门禁报告</button>
+      </template>
+    </details>
     <p role="alert" class="rl-warning" v-if="message">{{ message }}</p>
     <p role="status" v-if="worker">正在浏览器内配对…</p>
     <template v-if="report">

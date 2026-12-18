@@ -3,13 +3,15 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const engine = require("../web/cohort.js");
+const gate = require("../web/release-gate.js");
+const {fixture} = require("./locked-fixture.cjs");
 
 module.exports = async function cohortBrowser(page, base) {
   await page.setViewportSize({width:1440, height:1040});
   const outbound = [];
   const probe = r => {
     if (r.method() !== "GET" || new URL(r.url()).origin !== base ||
-        !["/cohort-worker.js","/cohort.js","/run-engine.js"].includes(new URL(r.url()).pathname)) {
+        !["/cohort-worker.js","/cohort.js","/run-engine.js","/release-gate.js"].includes(new URL(r.url()).pathname)) {
       outbound.push(r.method() + ":" + new URL(r.url()).pathname);
     }
   };
@@ -84,6 +86,33 @@ module.exports = async function cohortBrowser(page, base) {
   await hub.getByRole("alert").waitFor();
   await click("重置");
   assert.equal(await hub.getByRole("alert").count(),0);
+  const locked = hub.getByLabel("锁定证据门禁");
+  await locked.locator("summary").click();
+  const pinInput = locked.getByLabel("锁定套件 SHA-256", {exact:true});
+  const load = async options => {
+    const {pin,files} = fixture(options);
+    await pinInput.fill(pin);
+    const labels = ["套件锁","基线 OTLP 原件","基线观察清单","候选 OTLP 原件","候选观察清单"];
+    for (let i=0;i<files.length;i++) {
+      await locked.getByLabel(labels[i], {exact:true}).setInputFiles({
+        name:"OTLP-PRIVATE.json", mimeType:"application/json", buffer:files[i],
+      });
+    }
+    await click("验证锁定证据");
+    return gate.review(files,pin);
+  };
+  for (const [status, options] of [["PASS",{}],["REGRESSION",{regression:true}],["INCONCLUSIVE",{omit:true}]]) {
+    const expected = await load(options);
+    await locked.getByText("锁定门禁 · " + status, {exact:true}).waitFor();
+    const raw = await download("下载锁定门禁报告");
+    assert.deepEqual(JSON.parse(raw),expected);
+    assert.doesNotMatch(raw + await locked.innerText(), /OTLP-PRIVATE|example-private|traceId/);
+  }
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await pinInput.fill("0".repeat(64));
+  assert.equal(await locked.getByRole("button",{name:"下载锁定门禁报告"}).count(),0);
+  await click("验证锁定证据");
+  await locked.getByText("套件锁字节不吻合", {exact:true}).waitFor();
   assert.deepEqual(outbound,[]);
   page.off("request",probe);
   console.log("PASS: release review → shuffled OTLP, missed critical result, trace drill-down, offline inputs → CLI-identical JSON/JUnit, mobile, missing trace and invalid input reset (no uploads)");
